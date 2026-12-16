@@ -43,6 +43,7 @@ class LocalGridAdapter(
         val badge: TextView = view.findViewById(if (flat) R.id.gridViews else R.id.libraryDuration)
         val author: TextView? = if (flat) null else view.findViewById(R.id.libraryAuthor)
         val check: CheckBox? = if (flat) null else view.findViewById(R.id.libraryCheck)
+        val caption: TextView? = if (flat) null else view.findViewById(R.id.libraryCaption)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, type: Int) = Holder(
@@ -55,6 +56,9 @@ class LocalGridAdapter(
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val clip = items[position]
         holder.author?.text = "@${clip.author}"
+        val cap = clip.caption.ifBlank { clip.name.substringBeforeLast('.') }
+        holder.caption?.text = cap
+        holder.caption?.visibility = if (flat) View.GONE else View.VISIBLE
         LocalThumbs.into(holder.thumb, holder.badge, clip, holder.root.context)
         val key = ClipTags.key(clip.clipId, clip.name)
         val ticked = selectMode && key in selected

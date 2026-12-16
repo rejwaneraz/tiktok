@@ -19,6 +19,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:fontFamily="serif"
             android:letterSpacing="0.02"
             android:text="@string/app_name"
             android:textColor="@color/text"
@@ -131,7 +132,7 @@
             android:paddingTop="@dimen/space_xs"
             android:paddingEnd="@dimen/space_m"
             android:paddingBottom="@dimen/space_xs"
-            android:text="Latest ▾"
+            android:text="@string/sort_latest"
             android:textColor="@color/text"
             android:textSize="@dimen/text_caption" />
     </LinearLayout>
@@ -265,6 +266,33 @@
                 android:padding="@dimen/space_s" />
 
             <LinearLayout
+                android:id="@+id/listEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="@dimen/space_xl"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/no_videos"
+                    android:textColor="@color/text"
+                    android:textSize="@dimen/text_title"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_s"
+                    android:gravity="center"
+                    android:text="@string/list_empty_action"
+                    android:textColor="@color/muted"
+                    android:textSize="@dimen/text_body" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/libraryPane"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -276,13 +304,20 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_s"
                     android:gravity="center_vertical"
-                    android:minHeight="@dimen/touch_min"
                     android:orientation="horizontal"
                     android:paddingStart="@dimen/space_l"
                     android:paddingEnd="@dimen/space_l">
 
                     <TextView
-                        android:id="@+id/librarySort"
+                        android:id="@+id/librarySummary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:textColor="@color/muted"
+                        android:textSize="@dimen/text_caption" />
+
+                    <TextView
+                        android:id="@+id/libraryFilter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="@drawable/pill_bg"
@@ -292,7 +327,23 @@
                         android:minHeight="@dimen/touch_min"
                         android:paddingStart="@dimen/space_l"
                         android:paddingEnd="@dimen/space_l"
-                        android:text="Newest first ▾"
+                        android:text="All"
+                        android:textColor="@color/text"
+                        android:textSize="@dimen/text_body" />
+
+                    <TextView
+                        android:id="@+id/librarySort"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_s"
+                        android:background="@drawable/pill_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:minHeight="@dimen/touch_min"
+                        android:paddingStart="@dimen/space_l"
+                        android:paddingEnd="@dimen/space_l"
+                        android:text="@string/sort_newest"
                         android:textColor="@color/text"
                         android:textSize="@dimen/text_body" />
 
@@ -308,20 +359,70 @@
                         android:minHeight="@dimen/touch_min"
                         android:paddingStart="@dimen/space_l"
                         android:paddingEnd="@dimen/space_l"
-                        android:text="+ Collection"
+                        android:text="@string/collection_new"
                         android:textColor="@color/accent"
                         android:textSize="@dimen/text_body"
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/library"
+                <EditText
+                    android:id="@+id/librarySearch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_l"
+                    android:layout_marginTop="@dimen/space_s"
+                    android:layout_marginEnd="@dimen/space_l"
+                    android:background="@drawable/field_bg"
+                    android:hint="@string/library_search_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:minHeight="@dimen/touch_min"
+                    android:padding="@dimen/space_m"
+                    android:textColor="@color/text"
+                    android:textColorHint="@color/muted"
+                    android:textSize="@dimen/text_body" />
+
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:clipToPadding="false"
-                    android:layoutAnimation="@anim/grab_layout_items"
-                    android:padding="@dimen/space_s" />
+                    android:layout_weight="1">
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/library"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:clipToPadding="false"
+                        android:layoutAnimation="@anim/grab_layout_items"
+                        android:padding="@dimen/space_s" />
+
+                    <LinearLayout
+                        android:id="@+id/libraryEmpty"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="@dimen/space_xl"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/library_empty"
+                            android:textColor="@color/text"
+                            android:textSize="@dimen/text_title"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_s"
+                            android:gravity="center"
+                            android:text="@string/library_empty_action"
+                            android:textColor="@color/muted"
+                            android:textSize="@dimen/text_body" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <LinearLayout
                     android:id="@+id/libraryBar"
@@ -349,7 +450,29 @@
                         android:layout_height="wrap_content"
                         android:minWidth="0dp"
                         android:padding="@dimen/space_s"
-                        android:text="Add"
+                        android:text="@string/collection_add"
+                        android:textSize="@dimen/text_body" />
+
+                    <Button
+                        android:id="@+id/libraryShareSel"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="0dp"
+                        android:padding="@dimen/space_s"
+                        android:text="@string/action_share"
+                        android:textSize="@dimen/text_body" />
+
+                    <Button
+                        android:id="@+id/libraryDeleteSel"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="0dp"
+                        android:padding="@dimen/space_s"
+                        android:text="@string/action_delete"
                         android:textSize="@dimen/text_body" />
 
                     <Button
@@ -360,7 +483,7 @@
                         android:layout_marginStart="6dp"
                         android:minWidth="0dp"
                         android:padding="@dimen/space_s"
-                        android:text="Cancel"
+                        android:text="@string/collection_cancel"
                         android:textSize="@dimen/text_body" />
                 </LinearLayout>
             </LinearLayout>

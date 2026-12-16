@@ -62,6 +62,8 @@ class MainActivity : AppCompatActivity() {
 
     /** The last folder read, so Settings and the library do not each scan the disk again. */
     private var libraryCache: List<LocalVideo> = emptyList()
+    private var libraryQuery: String = ""
+    private var libraryFilterName: String = "All"
 
     /** Library multi-select while a collection is being filled. */
     private var collectionMode = false
@@ -110,9 +112,12 @@ class MainActivity : AppCompatActivity() {
         )
         libraryList.adapter = libraryAdapter
         findViewById<TextView>(R.id.librarySort).setOnClickListener { pickLibraryOrder() }
+        findViewById<TextView>(R.id.libraryFilter).setOnClickListener { pickLibraryFilter() }
         // A collection is built by hand: name it once, tick the clips, add them together.
         findViewById<TextView>(R.id.libraryNew).setOnClickListener { newCollection() }
         findViewById<Button>(R.id.libraryAdd).setOnClickListener { addToCollection() }
+        findViewById<Button>(R.id.libraryShareSel).setOnClickListener { shareSelectedLibrary() }
+        findViewById<Button>(R.id.libraryDeleteSel).setOnClickListener { deleteSelectedLibrary() }
         findViewById<Button>(R.id.libraryCancel).setOnClickListener { stopCollection() }
         settingsList = findViewById(R.id.settings)
 
@@ -243,7 +248,12 @@ class MainActivity : AppCompatActivity() {
         downloadBtn.text = if (running) getString(R.string.cancel) else getString(R.string.download)
         downloadBtn.isEnabled = running || adapter.selectedCount() > 0
         retryBtn.visibility = if (failed.isEmpty() || running) View.GONE else View.VISIBLE
-        retryBtn.text = "Retry (${failed.size})"
+        retryBtn.text = getString(R.string.retry_count, failed.size)
+    }
+
+    private fun syncListEmpty() {
+        findViewById<View>(R.id.listEmpty).visibility =
+            if (section == LIST && adapter.total() == 0) View.VISIBLE else View.GONE
     }
 
     private fun showSection(which: Int) {
@@ -251,6 +261,7 @@ class MainActivity : AppCompatActivity() {
         grid.visibility = if (which == LIST) View.VISIBLE else View.GONE
         libraryPane.visibility = if (which == LIBRARY) View.VISIBLE else View.GONE
         settingsList.visibility = if (which == SETTINGS) View.VISIBLE else View.GONE
+        syncListEmpty()
         refresh.isEnabled = which == LIST
         // The loading tiles belong to the list alone; left up they would cover the pane just switched to.
         if (which != LIST) showSkeleton(false)
@@ -348,17 +359,17 @@ class MainActivity : AppCompatActivity() {
         val saved = libraryCache
         val size = GridAdapter.mb(saved.sumOf { it.bytes })
         settingsList.adapter = SettingsAdapter(listOf(
-            SettingsAdapter.Row("Appearance", Theme.label(this), "Preferences") { pickTheme() },
-            SettingsAdapter.Row("Reset For You order", "", "Feed") {
+            SettingsAdapter.Row("Appearance", Theme.label(this), "Appearance") { pickTheme() },
+            SettingsAdapter.Row("Reset For You order", "", "Appearance") {
                 LocalVideos.reshuffle(this)
                 note("For You", "The order is rolled again next time you open the feed.")
             },
-            SettingsAdapter.Row("Saved videos", "${saved.size}", "Storage") {
+            SettingsAdapter.Row("Saved videos", "${saved.size}", "Storage & backup") {
                 note("Saved videos", lines("${saved.size} videos · $size", "",
                     "Download/TikTokGrab/${Vault.LIBRARY} · one folder, only this app plays them",
                     "They stay there even after this app is uninstalled."))
             },
-            SettingsAdapter.Row("All files access", if (Vault.granted(this)) "Granted" else "Needed", "Storage") {
+            SettingsAdapter.Row("All files access", if (Vault.granted(this)) "Granted" else "Needed", "Storage & backup") {
                 if (Vault.granted(this)) {
                     val inLibrary = Vault.list(this)
                     note("All files access", lines("Granted — videos are saved as plain files in",
@@ -369,7 +380,7 @@ class MainActivity : AppCompatActivity() {
                     askForAccess()
                 }
             },
-            SettingsAdapter.Row("Profile pictures", "${read.avatars} cached", "Storage") {
+            SettingsAdapter.Row("Profile pictures", "${read.avatars} cached", "Storage & backup") {
                 val had = read.avatars
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Profile pictures")
@@ -383,10 +394,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     .show()
             },
-            SettingsAdapter.Row("Log in to TikTok", Session.label(this), "Account") {
+            SettingsAdapter.Row("Log in to TikTok", Session.label(this), "Account (TikTok / Instagram)") {
                 loginLauncher.launch(Intent(this, LoginActivity::class.java))
             },
-            SettingsAdapter.Row("Check the session now", Session.why(this), "Account") {
+            SettingsAdapter.Row("Check the session now", Session.why(this), "Account (TikTok / Instagram)") {
                 statusView.text = "Checking the session…"
                 lifecycleScope.launch {
                     val reason = withContext(Dispatchers.IO) { TikTokApi.probe(this@MainActivity) }
@@ -397,7 +408,7 @@ class MainActivity : AppCompatActivity() {
                     else lines("TikTok did not answer.", "", reason, "", "Use Log in to TikTok above."))
                 }
             },
-            SettingsAdapter.Row("Log out", "", "Account") {
+            SettingsAdapter.Row("Log out", "", "Account (TikTok / Instagram)") {
                 confirm("Log out", "This clears the TikTok session from this app.") {
                     Cookies.signOut()
                     showLoginState()
@@ -406,11 +417,11 @@ class MainActivity : AppCompatActivity() {
             },
             // Instagram's login is not what downloads a post — that reader stays anonymous on
             // purpose. The session is only what lets a profile name more than its last twelve posts.
-            SettingsAdapter.Row("Log in to Instagram", read.instagram, "Instagram") {
+            SettingsAdapter.Row("Log in to Instagram", read.instagram, "Account (TikTok / Instagram)") {
                 loginLauncher.launch(Intent(this, LoginActivity::class.java)
                     .putExtra(LoginActivity.SITE, "instagram"))
             },
-            SettingsAdapter.Row("Check the Instagram login now", "", "Instagram") {
+            SettingsAdapter.Row("Check the Instagram login now", "", "Account (TikTok / Instagram)") {
                 statusView.text = "Reading the Instagram profile the browser way…"
                 // Built on the thread that owns views; the read itself happens off it.
                 val web = igWeb ?: InstagramWeb(this).also { igWeb = it }
@@ -433,7 +444,7 @@ class MainActivity : AppCompatActivity() {
                         check.second))
                 }
             },
-            SettingsAdapter.Row("Log out of Instagram", "", "Instagram") {
+            SettingsAdapter.Row("Log out of Instagram", "", "Account (TikTok / Instagram)") {
                 confirm("Log out of Instagram", lines(
                     "Only the Instagram session is cleared — TikTok stays signed in.", "",
                     "Posts and reels still download without any login; this only affects how many " +
@@ -443,11 +454,11 @@ class MainActivity : AppCompatActivity() {
                     note("Logged out", "The Instagram session is cleared from this app.")
                 }
             },
-            SettingsAdapter.Row("Clear cached profiles", "", "Account") {
+            SettingsAdapter.Row("Clear cached profiles", "", "Storage & backup") {
                 TikTokApi.clearCache(this)
                 note("Cached profiles", "Cleared — the next list read refreshes them from TikTok.")
             },
-            SettingsAdapter.Row("Saved in Downloads", "${read.backup} files", "Backup") {
+            SettingsAdapter.Row("Saved in Downloads", "${read.backup} files", "Storage & backup") {
                 note("Backup folder", lines("Download/TikTokGrab/Backup", "",
                     "${read.comments} comment files",
                     "${read.avatars} profile pictures",
@@ -456,11 +467,11 @@ class MainActivity : AppCompatActivity() {
             SettingsAdapter.Row("Fetch comments for saved videos",
                 if (commentTask?.isActive == true) "running $commentDone/$commentTotal — tap to stop"
                 else "${read.comments} of ${saved.size} clips", "Backup") { fetchComments(saved) },
-            SettingsAdapter.Row("Back up now", "", "Backup") {
+            SettingsAdapter.Row("Back up now", "", "Storage & backup") {
                 Backup.snapshot(this)
                 note("Backed up", lines("Records written to", "Download/TikTokGrab/Backup/meta"))
             },
-            SettingsAdapter.Row("Restore from backup", "", "Backup") {
+            SettingsAdapter.Row("Restore from backup", "", "Storage & backup") {
                 confirm("Restore", "This replaces what is on the phone with the file in Download/TikTokGrab/Backup.") {
                     Backup.restore(this, force = true)
                     note("Restored", "Reopen a tab to see it.")
@@ -694,19 +705,82 @@ class MainActivity : AppCompatActivity() {
 
     /** The folder is the truth: whatever sits in Download/TikTokGrab is what this tab shows. */
     private fun refreshLibrary() {
+        if (libraryCache.isNotEmpty()) paintLibrary()
         lifecycleScope.launch {
-            val saved = sortedForLibrary(LocalVideos.scanOf(this@MainActivity))
+            val saved = withContext(Dispatchers.IO) { sortedForLibrary(LocalVideos.scanOf(this@MainActivity)) }
             libraryCache = saved
-            libraryAdapter.selectMode = collectionMode
-            libraryAdapter.submit(saved)
-            Motion.replay(libraryList)
-            findViewById<TextView>(R.id.librarySort).text =
-                "${libraryOrders[libraryOrder().coerceIn(0, libraryOrders.size - 1)]} ▾"
-            if (!collectionMode) {
-                statusView.text = if (saved.isEmpty()) getString(R.string.library_empty)
-                else "${saved.size} saved · ${GridAdapter.mb(saved.sumOf { it.bytes })}"
+            paintLibrary()
+        }
+    }
+
+    private fun paintLibrary() {
+        val q = libraryQuery.lowercase()
+        var filtered = if (q.isBlank()) libraryCache else libraryCache.filter {
+            it.caption.lowercase().contains(q) || it.author.lowercase().contains(q) || it.name.lowercase().contains(q)
+        }
+        filtered = when {
+            libraryFilterName == "All" -> filtered
+            libraryFilterName == "Liked" -> filtered.filter { Likes.isLiked(this, it.clipId) }
+            libraryFilterName.startsWith("Collection:") -> {
+                val name = libraryFilterName.removePrefix("Collection:").trim()
+                filtered.filter { ClipTags.names(this, ClipTags.key(it.clipId, it.name)).contains(name) }
+            }
+            libraryFilterName.startsWith("Author:") -> {
+                val author = libraryFilterName.removePrefix("Author:").trim().lowercase()
+                filtered.filter { it.author.lowercase() == author }
+            }
+            else -> filtered
+        }
+        libraryAdapter.selectMode = collectionMode
+        libraryAdapter.submit(filtered)
+        Motion.replay(libraryList)
+        val orderName = libraryOrders[libraryOrder().coerceIn(0, libraryOrders.size - 1)]
+        findViewById<TextView>(R.id.librarySort).text = "$orderName ?"
+        findViewById<TextView>(R.id.libraryFilter).text = when {
+            libraryFilterName == "All" -> "All"
+            libraryFilterName == "Liked" -> "Liked"
+            libraryFilterName.startsWith("Collection:") -> libraryFilterName.removePrefix("Collection:").trim()
+            libraryFilterName.startsWith("Author:") -> "@" + libraryFilterName.removePrefix("Author:").trim()
+            else -> libraryFilterName
+        }
+        val summary = findViewById<TextView>(R.id.librarySummary)
+        summary.text = getString(R.string.library_summary, libraryCache.size, GridAdapter.mb(libraryCache.sumOf { it.bytes }))
+        val empty = findViewById<View>(R.id.libraryEmpty)
+        val showEmpty = filtered.isEmpty()
+        empty.visibility = if (showEmpty) View.VISIBLE else View.GONE
+        libraryList.visibility = if (showEmpty) View.GONE else View.VISIBLE
+        if (!collectionMode) {
+            statusView.text = when {
+                libraryCache.isEmpty() -> getString(R.string.library_empty)
+                filtered.isEmpty() -> getString(R.string.nothing_here)
+                else -> getString(R.string.library_summary, filtered.size, GridAdapter.mb(filtered.sumOf { it.bytes }))
             }
         }
+    }
+
+    private fun pickLibraryFilter() {
+        val options = ArrayList<String>()
+        val labels = ArrayList<String>()
+        options.add("All"); labels.add("All")
+        options.add("Liked"); labels.add("Liked")
+        ClipTags.known(this).forEach { name ->
+            options.add("Collection:$name")
+            labels.add("Collection: $name")
+        }
+        libraryCache.map { it.author }.distinct().sorted().forEach { author ->
+            options.add("Author:$author")
+            labels.add("@$author")
+        }
+        val checked = options.indexOf(libraryFilterName).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Filter library")
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+                libraryFilterName = options[which]
+                paintLibrary()
+                dialog.dismiss()
+            }
+            .setNegativeButton(getString(android.R.string.cancel), null)
+            .show()
     }
 
     // region collections
@@ -714,19 +788,29 @@ class MainActivity : AppCompatActivity() {
     /** "+ Collection": pick an existing one or name a new one, then tick clips in the grid. */
     private fun newCollection() {
         val known = ClipTags.known(this)
-        if (known.isEmpty()) {
-            askCollectionName()
-            return
-        }
-        val labels = (known + "New collection…").toTypedArray()
+        val labels = ArrayList<String>()
+        labels.add("Select clips (share/delete)")
+        labels.add("New collection?")
+        labels.addAll(known)
         MaterialAlertDialogBuilder(this)
-            .setTitle("Add to which collection?")
-            .setItems(labels) { _, which ->
-                if (which == labels.lastIndex) askCollectionName() else beginCollection(labels[which])
+            .setTitle("Collection / selection")
+            .setItems(labels.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> beginSelectionMode()
+                    1 -> askCollectionName()
+                    else -> beginCollection(labels[which])
+                }
             }
             .show()
     }
 
+    private fun beginSelectionMode() {
+        collectionName = ""
+        collectionMode = true
+        collectionKeys.clear()
+        paintCollectionBar()
+        refreshLibrary()
+    }
     private fun askCollectionName() {
         val input = EditText(this).apply {
             hint = "e.g. School"
@@ -755,11 +839,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun paintCollectionBar() {
-        findViewById<TextView>(R.id.libraryBarText).text =
-            "${collectionKeys.size} selected → $collectionName"
-        findViewById<Button>(R.id.libraryAdd).isEnabled = collectionKeys.isNotEmpty()
+        findViewById<View>(R.id.libraryBar).visibility = if (collectionMode) View.VISIBLE else View.GONE
+        val label = if (collectionName.isBlank()) "${collectionKeys.size} selected"
+            else "${collectionKeys.size} selected ? $collectionName"
+        findViewById<TextView>(R.id.libraryBarText).text = label
+        val has = collectionKeys.isNotEmpty()
+        findViewById<Button>(R.id.libraryAdd).isEnabled = has && collectionName.isNotBlank()
+        findViewById<Button>(R.id.libraryAdd).visibility = if (collectionName.isBlank()) View.GONE else View.VISIBLE
+        findViewById<Button>(R.id.libraryShareSel).isEnabled = has
+        findViewById<Button>(R.id.libraryDeleteSel).isEnabled = has
     }
-
     private fun addToCollection() {
         if (collectionKeys.isEmpty()) return
         val count = collectionKeys.size
@@ -773,11 +862,49 @@ class MainActivity : AppCompatActivity() {
         ))
     }
 
+    private fun selectedLibraryVideos(): List<LocalVideo> =
+        libraryCache.filter { ClipTags.key(it.clipId, it.name) in collectionKeys }
+
+    private fun shareSelectedLibrary() {
+        val items = selectedLibraryVideos()
+        if (items.isEmpty()) return
+        val uris = ArrayList<android.net.Uri>()
+        items.forEach { v ->
+            uris.add(v.uri)
+            v.photos.forEach { uris.add(it) }
+        }
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+            type = if (items.any { it.isPhoto }) "image/*" else "video/*"
+            putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { startActivity(android.content.Intent.createChooser(intent, getString(R.string.action_share))) }
+            .onFailure { note("Share", getString(R.string.state_no_app_share)) }
+    }
+
+    private fun deleteSelectedLibrary() {
+        val items = selectedLibraryVideos()
+        if (items.isEmpty()) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.action_delete))
+            .setMessage("Delete ${items.size} selected clips? This cannot be undone.")
+            .setPositiveButton(getString(R.string.action_delete)) { _, _ ->
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        items.forEach { runCatching { LocalVideos.delete(this@MainActivity, it) } }
+                    }
+                    stopCollection()
+                }
+            }
+            .setNegativeButton(getString(R.string.collection_cancel), null)
+            .show()
+    }
+
     private fun stopCollection() {
         collectionMode = false
         collectionName = ""
         collectionKeys.clear()
-        findViewById<View>(R.id.libraryBar).visibility = View.GONE
+        paintCollectionBar()
         refreshLibrary()
     }
 
@@ -790,9 +917,9 @@ class MainActivity : AppCompatActivity() {
         if (getSharedPreferences("ui", MODE_PRIVATE).getString("list_order", "latest") == "popular")
             GridAdapter.Order.POPULAR else GridAdapter.Order.LATEST
 
-    private fun paintListOrder() {
+        private fun paintListOrder() {
         findViewById<TextView>(R.id.orderChip).text =
-            if (adapter.order == GridAdapter.Order.POPULAR) "Popular ▾" else "Latest ▾"
+            if (adapter.order == GridAdapter.Order.POPULAR) getString(R.string.sort_popular) + " ?" else getString(R.string.sort_latest) + " ?"
     }
 
     private fun pickListOrder() {
@@ -848,7 +975,7 @@ class MainActivity : AppCompatActivity() {
         }.getOrNull() ?: ""
         val link = Regex("https?://\\S+").find(text)?.value ?: ""
         if (link.isBlank()) {
-            statusView.text = "No link in clipboard"
+            statusView.text = getString(R.string.state_no_clipboard_link)
             return
         }
         showSection(LIST)
@@ -859,7 +986,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadList() {
         val query = input.text.toString().trim()
         if (query.isBlank()) {
-            statusView.text = "Type a username or link"
+            statusView.text = getString(R.string.state_type_username)
             return
         }
         // One button, one list: an Instagram link is read by the Instagram reader and comes back as
@@ -890,6 +1017,7 @@ class MainActivity : AppCompatActivity() {
                         runOnUiThread {
                             if (!shown) {
                                 adapter.submit(fresh, Downloader.doneIds(this@MainActivity))
+                                syncListEmpty()
                                 shown = true
                                 refresh.isRefreshing = false
                                 showSkeleton(false)
@@ -907,6 +1035,7 @@ class MainActivity : AppCompatActivity() {
                 if (result.answered) Session.good(this@MainActivity)
                 // A single-video answer never streams a page, so it is placed here.
                 if (!shown) adapter.submit(clips, Downloader.doneIds(this@MainActivity))
+                syncListEmpty()
                 val already = clips.count { it.id in Downloader.doneIds(this@MainActivity) }
                 val savedNote = if (already > 0) " · $already already downloaded" else ""
 
@@ -1052,7 +1181,7 @@ class MainActivity : AppCompatActivity() {
         loadBtn.isEnabled = !state.running
         retryBtn.visibility =
             if (!state.running && Downloads.failedClips.isNotEmpty()) View.VISIBLE else View.GONE
-        retryBtn.text = "Retry (${Downloads.failedClips.size})"
+        retryBtn.text = getString(R.string.retry_count, Downloads.failedClips.size)
         if (state.savedId.isNotBlank()) adapter.markSaved(state.savedId)
         if (state.running) {
             statusView.text = "${state.done + 1}/${state.total} · ${state.current} · ${state.percent}%"

@@ -32,7 +32,7 @@
         android:paddingTop="8dp"
         android:paddingEnd="14dp"
         android:paddingBottom="8dp"
-        android:text="Save"
+        android:text="@string/action_save"
         android:textColor="@color/on_video"
         android:textSize="13sp"
         android:textStyle="bold" />
