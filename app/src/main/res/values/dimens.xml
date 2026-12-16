@@ -21,6 +21,7 @@
     <dimen name="space_s">8dp</dimen>
     <dimen name="space_m">12dp</dimen>
     <dimen name="space_l">16dp</dimen>
+    <dimen name="space_xl">24dp</dimen>
 
     <dimen name="radius_card">12dp</dimen>
     <dimen name="radius_pill">22dp</dimen>
