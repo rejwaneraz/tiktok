@@ -723,7 +723,7 @@ class MainActivity : AppCompatActivity() {
             libraryFilterName == "Liked" -> filtered.filter { Likes.isLiked(this, it.clipId) }
             libraryFilterName.startsWith("Collection:") -> {
                 val name = libraryFilterName.removePrefix("Collection:").trim()
-                filtered.filter { ClipTags.names(this, ClipTags.key(it.clipId, it.name)).contains(name) }
+                filtered.filter { ClipTags.of(this, ClipTags.key(it.clipId, it.name)).contains(name) }
             }
             libraryFilterName.startsWith("Author:") -> {
                 val author = libraryFilterName.removePrefix("Author:").trim().lowercase()
