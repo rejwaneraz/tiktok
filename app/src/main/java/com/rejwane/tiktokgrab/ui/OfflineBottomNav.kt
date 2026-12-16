@@ -36,7 +36,7 @@ fun OfflineBottomNav(
         OfflineTab.Home to (R.drawable.ic_home to R.string.nav_home),
         OfflineTab.Explore to (R.drawable.ic_grid to R.string.nav_explore),
         OfflineTab.Add to (R.drawable.ic_add to R.string.nav_add),
-        OfflineTab.Me to (R.drawable.ic_me to R.string.nav_me),
+        OfflineTab.Me to (R.drawable.ic_profile to R.string.nav_me),
     )
     Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f), tonalElevation = 2.dp) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {

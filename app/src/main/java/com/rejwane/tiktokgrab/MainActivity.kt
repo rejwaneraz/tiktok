@@ -22,7 +22,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.setContent
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.rejwane.tiktokgrab.ui.GrabBottomNav
 import com.rejwane.tiktokgrab.ui.GrabTab
@@ -172,7 +171,7 @@ class MainActivity : AppCompatActivity() {
         val limit = wantedLimit()
         actionState = actionState.copy(
             estimate = if (limit <= 0) "everything ? ~0.4 MB per 15 ? loads live"
-            else "$limit at ~0.4 MB per 15 ? ${formatMb(limit * 0.4 / 15)}"
+            else "$limit at ~0.4 MB per 15 ? ${GridAdapter.mb((limit * 0.4 / 15 * 1024 * 1024).toLong())}"
         )
         renderActionPane()
     }
@@ -208,7 +207,6 @@ class MainActivity : AppCompatActivity() {
         syncListEmpty()
         refresh.isEnabled = which == LIST
         // The loading tiles belong to the list alone; left up they would cover the pane just switched to.
-        if (which != LIST) showSkeleton(false)
         Motion.enter(when (which) {
             LIBRARY -> libraryPane
             SETTINGS -> findViewById(R.id.settingsCompose)
@@ -766,7 +764,6 @@ class MainActivity : AppCompatActivity() {
         refresh.isRefreshing = true
         showSection(LIST)
         setStatus(getString(R.string.loading))
-        showSkeleton(true)
 
         task = lifecycleScope.launch {
             try {
@@ -780,7 +777,6 @@ class MainActivity : AppCompatActivity() {
                                 syncListEmpty()
                                 shown = true
                                 refresh.isRefreshing = false
-                                showSkeleton(false)
                             } else {
                                 adapter.append(fresh)
                             }
@@ -801,12 +797,13 @@ class MainActivity : AppCompatActivity() {
 
                 if (result.match != null) {
                     inputText = "@$user"; renderInputPane()
-                    setStatus("Found — downloading… @$user")
+                    setStatus("Found - downloading... @$user")
                     result.match?.let { startDownloads(listOf(it)) }
                 } else {
                     val searched = Regex("/(?:video|photo)/(\\d+)").find(result.source) != null
-                    setStatus("${clips.size} videos — @$user$savedNote" +)
-                            if (searched) " · video not found in ${result.searchedPages} pages" else ""
+                    setStatus("${clips.size} videos - @$user$savedNote" +
+                        if (searched) " - video not found in ${result.searchedPages} pages" else "")
+                }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -816,7 +813,6 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 loadEnabled = true; renderInputPane()
                 refresh.isRefreshing = false
-                showSkeleton(false)
                 showSelection()
             }
         }
@@ -838,10 +834,8 @@ class MainActivity : AppCompatActivity() {
         loadEnabled = false; renderInputPane()
         refresh.isRefreshing = true
         showSection(LIST)
-        setStatus(if (single) "Reading the Instagram post…")
-        else "Instagram profile — up to $cap posts, ~${cap * 9 / 10} MB of reading before any of it " +
-            "is saved"
-        showSkeleton(true)
+        setStatus(if (single) "Reading the Instagram post..."
+        else "Instagram profile - up to $cap posts, ~${cap * 9 / 10} MB of reading before any of it is saved")
         val web = igWeb ?: InstagramWeb(this).also { igWeb = it }
 
         task = lifecycleScope.launch {
@@ -859,21 +853,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 adapter.submit(clips, Downloader.doneIds(this@MainActivity))
                 refresh.isRefreshing = false
-                showSkeleton(false)
                 val first = clips.firstOrNull()
                 val already = clips.count { it.id in Downloader.doneIds(this@MainActivity) }
                 if (single && first != null) {
-                    setStatus("Instagram — " +)
-                        if (first.play.isBlank()) "${first.images.size} picture(s) · downloading…"
-                        else "reel · downloading…"
+                    setStatus("Instagram - " +
+                        if (first.play.isBlank()) "${first.images.size} picture(s) - downloading..."
+                        else "reel - downloading...")
                     startDownloads(listOf(first))
                 } else if (first == null) {
                     setStatus("Instagram showed nothing for that link")
                 } else {
                     val videos = clips.count { it.play.isNotBlank() }
-                    setStatus("${clips.size} Instagram posts · $videos with video" +)
-                        (if (already > 0) " · $already already downloaded" else "") +
-                        " · tick what you want"
+                    setStatus("${clips.size} Instagram posts - $videos with video" +
+                        (if (already > 0) " - $already already downloaded" else "") +
+                        " - tick what you want")
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -884,7 +877,6 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 loadEnabled = true; renderInputPane()
                 refresh.isRefreshing = false
-                showSkeleton(false)
                 showSelection()
             }
         }
@@ -1240,6 +1232,5 @@ class MainActivity : AppCompatActivity() {
         igWeb = null
         super.onDestroy()
     }
-}
 
 private fun Double.format1(): String = "%.1f".format(this)

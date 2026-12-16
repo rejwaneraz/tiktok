@@ -27,7 +27,7 @@ class PlayerActivity : AppCompatActivity(), PlayerAdapter.Listener {
     private var position = 0
     private var saveTask: Job? = null
     private val tick = Handler(Looper.getMainLooper())
-    private var counterText: String = 
+    private var counterText: String = ""
     private val saveBtn by lazy { findViewById<TextView>(R.id.saveBtn) }
     private val saveLabel by lazy { findViewById<TextView>(R.id.saveLabel) }
     private val status by lazy { findViewById<TextView>(R.id.playerStatus) }

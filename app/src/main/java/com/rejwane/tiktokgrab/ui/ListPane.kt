@@ -77,8 +77,8 @@ fun ListPane(
                 ) {
                     Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
                         AsyncImage(
-                            model = clip.cover,
-                            contentDescription = clip.caption,
+                            model = clip.thumb,
+                            contentDescription = clip.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)
                         )
@@ -103,7 +103,7 @@ fun ListPane(
                         }
                     }
                     Text(
-                        text = clip.caption.ifBlank { "@${clip.author}" },
+                        text = clip.title.ifBlank { "@${clip.author}" },
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelMedium,
