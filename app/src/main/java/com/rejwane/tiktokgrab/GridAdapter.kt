@@ -137,6 +137,16 @@ class GridAdapter(
 
     fun total() = items.size
 
+    fun itemsSnapshot(): List<Clip> = items.toList()
+    fun selectedIdsSnapshot(): Set<String> = selected.toSet()
+    fun savedIdsSnapshot(): Set<String> = saved.toSet()
+
+    fun toggle(id: String) {
+        if (!selected.add(id)) selected.remove(id)
+        notifyDataSetChanged()
+        onSelectionChanged()
+    }
+
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
         val root: View = view
         val thumb: ImageView = view.findViewById(R.id.thumb)

@@ -9,6 +9,10 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.widget.ViewPager2
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.rejwane.tiktokgrab.ui.PlayerTopBar
+import com.rejwane.tiktokgrab.ui.TikTokGrabTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,7 +27,7 @@ class PlayerActivity : AppCompatActivity(), PlayerAdapter.Listener {
     private var position = 0
     private var saveTask: Job? = null
     private val tick = Handler(Looper.getMainLooper())
-    private val counter by lazy { findViewById<TextView>(R.id.counter) }
+    private var counterText: String = 
     private val saveBtn by lazy { findViewById<TextView>(R.id.saveBtn) }
     private val saveLabel by lazy { findViewById<TextView>(R.id.saveLabel) }
     private val status by lazy { findViewById<TextView>(R.id.playerStatus) }
@@ -54,21 +58,31 @@ class PlayerActivity : AppCompatActivity(), PlayerAdapter.Listener {
         watcher = object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(selected: Int) {
                 position = selected
-                counter.text = "${selected + 1} / ${clips.size}"
+                counterText = "${selected + 1} / ${clips.size}"; renderPlayerTopBar()
                 adapter?.playAt(selected)
                 refreshSaveLabel(clips.getOrNull(selected))
             }
         }
         watcher?.let { pager().registerOnPageChangeCallback(it) }
-        findViewById<TextView>(R.id.close).setOnClickListener { finish() }
+        renderPlayerTopBar()
         saveBtn.setOnClickListener { clips.getOrNull(position)?.let { download(it) } }
 
         if (position > 0) pager().setCurrentItem(position, false)
-        counter.text = "${position + 1} / ${clips.size}"
+        counterText = "${position + 1} / ${clips.size}"; renderPlayerTopBar()
         adapter?.playAt(position)
         refreshSaveLabel(clips.getOrNull(position))
     }
 
+
+    private fun renderPlayerTopBar() {
+        val composeView = findViewById<ComposeView?>(R.id.playerTopCompose) ?: return
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme(darkTheme = true) {
+                PlayerTopBar(counter = counterText, onClose = { finish() })
+            }
+        }
+    }
     private fun pager() = findViewById<ViewPager2>(R.id.pager)
 
     // region the rail

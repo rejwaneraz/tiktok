@@ -21,6 +21,16 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.setContent
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.rejwane.tiktokgrab.ui.GrabBottomNav
+import com.rejwane.tiktokgrab.ui.GrabTab
+import com.rejwane.tiktokgrab.ui.TikTokGrabTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.rejwane.tiktokgrab.ui.ActionUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,21 +42,12 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var adapter: GridAdapter
     private lateinit var input: EditText
-    private lateinit var statusView: TextView
-    private lateinit var estimateView: TextView
-    private lateinit var selectionView: TextView
     private lateinit var progress: ProgressBar
     private lateinit var countPick: Spinner
     private lateinit var loadBtn: Button
-    private lateinit var downloadBtn: Button
-    private lateinit var retryBtn: Button
-    private lateinit var selectBar: LinearLayout
     private lateinit var refresh: SwipeRefreshLayout
-    private lateinit var grid: RecyclerView
-    private lateinit var libraryList: RecyclerView
     private lateinit var libraryPane: View
 
-    private lateinit var settingsList: RecyclerView
 
     private var tikWeb: TikTokWeb? = null
     private var igWeb: InstagramWeb? = null
@@ -56,12 +57,17 @@ class MainActivity : AppCompatActivity() {
     private var commentDone = 0
     private var commentTotal = 0
     private var section = LIST
+    private var actionState by mutableStateOf(ActionUiState())
+    private var inputText by mutableStateOf("")
+    private var countIndex by mutableStateOf(1)
+    private var loadEnabled by mutableStateOf(true)
 
     /** True while the queue reported itself running, so the grid is refreshed once when it ends. */
     private var downloadsWereRunning = false
 
     /** The last folder read, so Settings and the library do not each scan the disk again. */
     private var libraryCache: List<LocalVideo> = emptyList()
+    private var libraryVisible: List<LocalVideo> = emptyList()
     private var libraryQuery: String = ""
     private var libraryFilterName: String = "All"
 
@@ -71,7 +77,6 @@ class MainActivity : AppCompatActivity() {
     private val collectionKeys = HashSet<String>()
 
     /** Built once: replacing the adapter on every refresh is what made a big library stutter. */
-    private lateinit var libraryAdapter: LocalGridAdapter
 
 
     private val countValues by lazy { resources.getIntArray(R.array.count_values) }
@@ -84,100 +89,22 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         Cookies.enable()
 
-        input = findViewById(R.id.input)
-        statusView = findViewById(R.id.status)
-        estimateView = findViewById(R.id.estimate)
-        selectionView = findViewById(R.id.selectionCount)
-        progress = findViewById(R.id.progress)
-        countPick = findViewById(R.id.countPick)
-        loadBtn = findViewById(R.id.loadBtn)
-        downloadBtn = findViewById(R.id.downloadBtn)
-        retryBtn = findViewById(R.id.retryBtn)
-        selectBar = findViewById(R.id.selectBar)
         refresh = findViewById(R.id.refresh)
-        grid = findViewById(R.id.grid)
-        libraryList = findViewById(R.id.library)
         libraryPane = findViewById(R.id.libraryPane)
-        libraryAdapter = LocalGridAdapter(
-            emptyList(),
-            flat = false,
-            selected = collectionKeys,
-            onOpen = { openOffline(it) },
-            onMenu = { clip ->
-                val profiles = libraryCache.map { it.author }.distinct()
-                LocalMenu.show(this, clip, profiles,
-                    onDeleted = { refreshLibrary() }, onMoved = { refreshLibrary() })
-            },
-            onToggled = { paintCollectionBar() }
-        )
-        libraryList.adapter = libraryAdapter
-        findViewById<TextView>(R.id.librarySort).setOnClickListener { pickLibraryOrder() }
-        findViewById<TextView>(R.id.libraryFilter).setOnClickListener { pickLibraryFilter() }
-        // A collection is built by hand: name it once, tick the clips, add them together.
-        findViewById<TextView>(R.id.libraryNew).setOnClickListener { newCollection() }
-        findViewById<Button>(R.id.libraryAdd).setOnClickListener { addToCollection() }
-        findViewById<Button>(R.id.libraryShareSel).setOnClickListener { shareSelectedLibrary() }
-        findViewById<Button>(R.id.libraryDeleteSel).setOnClickListener { deleteSelectedLibrary() }
-        findViewById<Button>(R.id.libraryCancel).setOnClickListener { stopCollection() }
-        settingsList = findViewById(R.id.settings)
+        renderLibraryPane()
 
-        adapter = GridAdapter(onOpen = { openPlayer(it) }, onSelectionChanged = { showSelection() })
-        grid.layoutManager = GridLayoutManager(this, spanCount())
-        grid.adapter = adapter
-        libraryList.layoutManager = GridLayoutManager(this, spanCount())
-        settingsList.layoutManager = LinearLayoutManager(this)
+        adapter = GridAdapter(onOpen = { openPlayer(it) }, onSelectionChanged = { showSelection(); renderListPane() })
 
-        countPick.adapter = ArrayAdapter.createFromResource(
-            this, R.array.counts, android.R.layout.simple_spinner_dropdown_item
-        )
-        countPick.setSelection(1)
-        countPick.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                showEstimate()
-            }
 
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
+
 
         adapter.setOrder(savedListOrder())
         paintListOrder()
-        findViewById<TextView>(R.id.orderChip).apply {
-            setOnClickListener { pickListOrder() }
-            setOnLongClickListener {
-                note("List order", lines(
-                    "Latest — the order TikTok sends the clips in.",
-                    "Popular — the same clips sorted by the play count on each cover.",
-                    "",
-                    "Tap the chip to switch. The status line under it shows the top count, so you",
-                    "can check that the sort really happened."
-                ))
-                true
-            }
-        }
-
-        findViewById<Button>(R.id.loginBtn).setOnClickListener {
-            loginLauncher.launch(Intent(this, LoginActivity::class.java))
-        }
-        loadBtn.setOnClickListener { loadList() }
         refresh.setOnRefreshListener { loadList() }
-        findViewById<Button>(R.id.tickAll).setOnClickListener { adapter.tickAll(true) }
-        findViewById<Button>(R.id.onlyNew).setOnClickListener {
-            val picked = adapter.selectUnsaved()
-            statusView.text = if (picked == 0) "Everything is already downloaded" else "$picked  new selected"
-        }
-        findViewById<Button>(R.id.exitSelect).setOnClickListener { adapter.exitSelect() }
-        downloadBtn.setOnClickListener {
-            if (Downloads.isRunning()) Downloads.stop() else startDownloads(adapter.selectedClips())
-        }
-        retryBtn.setOnClickListener { startDownloads(Downloads.failedClips) }
 
-        findViewById<View>(R.id.tabList).setOnClickListener { showSection(LIST) }
-        findViewById<View>(R.id.tabLibrary).setOnClickListener { showSection(LIBRARY) }
-        findViewById<View>(R.id.tabSettings).setOnClickListener { showSection(SETTINGS) }
-        findViewById<View>(R.id.tabOffline).setOnClickListener {
-            startActivity(Intent(this, OfflineActivity::class.java))
-        }
-        findViewById<View>(R.id.clipBtn).setOnClickListener { fromClipboard() }
+        setupBottomNav()
+        renderInputPane()
+        renderActionPane()
 
         showLoginState()
         showEstimate()
@@ -185,14 +112,11 @@ class MainActivity : AppCompatActivity() {
         showSection(LIBRARY)
         if (intent.getBooleanExtra(CLIP_EXTRA, false)) fromClipboard()
 
-        // The number the Start-up row reports: process start → this screen actually drawn.
         window.decorView.post { Startup.firstFrameMs = Startup.now() - Startup.beganAt }
 
-        // Android cannot ask for All files access at install time, and a fresh install has nothing
-        // in the library yet — so the first launch is where the switch has to be explained.
         if (!Vault.granted(this) && !Ui.bool(this, "asked_access", false)) {
             Ui.setBool(this, "asked_access", true)
-            statusView.post { askForAccess() }
+            window.decorView.post { askForAccess() }
         }
     }
 
@@ -208,7 +132,7 @@ class MainActivity : AppCompatActivity() {
             Backup.snapshot(this@MainActivity)
             withContext(Dispatchers.Main) {
                 refreshLibrary()
-                statusView.text = "Moved $moved videos into Download/TikTokGrab/${Vault.LIBRARY}"
+                setStatus("Moved $moved videos into Download/TikTokGrab/${Vault.LIBRARY}")
             }
         }
     }
@@ -219,367 +143,159 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLoginState() {
-        findViewById<TextView>(R.id.loginStatus).setText(
-            if (Cookies.hasLogin()) R.string.logged_in else R.string.not_logged_in
-        )
+        renderHeader()
+    }
+
+    private fun renderHeader() {
+        val composeView = findViewById<ComposeView?>(R.id.headerCompose) ?: return
+        val loginLabel = getString(if (Cookies.hasLogin()) R.string.logged_in else R.string.not_logged_in)
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme {
+                com.rejwane.tiktokgrab.ui.HeaderPane(
+                    title = getString(R.string.app_name),
+                    loginLabel = loginLabel,
+                    loginButton = getString(R.string.login),
+                    onLoginClick = { loginLauncher.launch(Intent(this, LoginActivity::class.java)) }
+                )
+            }
+        }
     }
 
     /** 0 means "everything the account has": the listing keeps paging until TikTok runs out. */
     private fun wantedLimit(): Int {
-        val picked = countPick.selectedItemPosition
+        val picked = countIndex
         return if (picked in countValues.indices && countValues[picked] > 0) countValues[picked] else 0
     }
 
     private fun showEstimate() {
         val limit = wantedLimit()
-        estimateView.text = if (limit <= 0) "everything · ~0.4 MB per 15 · loads live"
-        else "list ~${(((limit + 14) / 15) * 0.4).format1()} MB · best quality"
+        actionState = actionState.copy(
+            estimate = if (limit <= 0) "everything ? ~0.4 MB per 15 ? loads live"
+            else "$limit at ~0.4 MB per 15 ? ${formatMb(limit * 0.4 / 15)}"
+        )
+        renderActionPane()
     }
 
     private fun showSelection() {
+        val count = adapter.selectedCount()
         val bytes = adapter.selectedBytes()
-        selectionView.text = buildString {
-            append("${adapter.selectedCount()} / ${adapter.total()} select")
-            if (bytes > 0) append(" · ~").append(GridAdapter.mb(bytes))
-        }
-        selectBar.visibility = if (adapter.selectMode) View.VISIBLE else View.GONE
         val running = Downloads.isRunning()
         val failed = Downloads.failedClips
-        downloadBtn.text = if (running) getString(R.string.cancel) else getString(R.string.download)
-        downloadBtn.isEnabled = running || adapter.selectedCount() > 0
-        retryBtn.visibility = if (failed.isEmpty() || running) View.GONE else View.VISIBLE
-        retryBtn.text = getString(R.string.retry_count, failed.size)
+        actionState = actionState.copy(
+            selection = buildString {
+                append(if (count == 0) "Nothing selected" else "$count selected")
+                if (bytes > 0) append(" ? ~").append(GridAdapter.mb(bytes))
+            },
+            selectMode = adapter.selectMode,
+            downloadLabel = if (running) getString(R.string.cancel) else getString(R.string.download),
+            downloadEnabled = running || adapter.selectedCount() > 0,
+            retryVisible = failed.isNotEmpty() && !running,
+            retryLabel = getString(R.string.retry_count, failed.size)
+        )
+        renderActionPane()
     }
 
     private fun syncListEmpty() {
-        findViewById<View>(R.id.listEmpty).visibility =
-            if (section == LIST && adapter.total() == 0) View.VISIBLE else View.GONE
+        renderListPane()
     }
 
     private fun showSection(which: Int) {
         section = which
-        grid.visibility = if (which == LIST) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.listCompose).visibility = if (which == LIST) View.VISIBLE else View.GONE
         libraryPane.visibility = if (which == LIBRARY) View.VISIBLE else View.GONE
-        settingsList.visibility = if (which == SETTINGS) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.settingsCompose).visibility = if (which == SETTINGS) View.VISIBLE else View.GONE
         syncListEmpty()
         refresh.isEnabled = which == LIST
         // The loading tiles belong to the list alone; left up they would cover the pane just switched to.
         if (which != LIST) showSkeleton(false)
         Motion.enter(when (which) {
             LIBRARY -> libraryPane
-            SETTINGS -> settingsList
-            else -> grid
+            SETTINGS -> findViewById(R.id.settingsCompose)
+            else -> findViewById(R.id.listCompose)
         })
-        markTabs(which)
+        renderBottomNav()
+        renderListPane()
         if (which == LIBRARY) refreshLibrary()
         if (which == SETTINGS) showSettings()
     }
 
-    private fun markTabs(which: Int) {
-        tabOn(R.id.tabLibraryLabel, R.id.tabLibraryIcon, which == LIBRARY)
-        tabOn(R.id.tabListLabel, R.id.tabListIcon, which == LIST)
-        tabOn(R.id.tabSettingsLabel, R.id.tabSettingsIcon, which == SETTINGS)
-        // Offline opens its own screen and Link is the accent action in the middle of the bar — the
-        // way TikTok's own + button is always red — so neither one ever takes the selected colour.
-        tabOn(R.id.tabOfflineLabel, R.id.tabOfflineIcon, false)
-        moveNavPill(which)
+    private fun setupBottomNav() {
+        renderBottomNav()
     }
 
-    /** Selected is the only state the labels and icons read; the colour itself lives in nav_label.xml. */
-    private fun tabOn(labelId: Int, iconId: Int, on: Boolean) {
-        findViewById<TextView>(labelId).isSelected = on
-        findViewById<View>(iconId).isSelected = on
-    }
-
-    /** One short bar that slides under the open tab, instead of five labels that all look red. */
-    private fun moveNavPill(which: Int) {
-        val tabId = when (which) {
-            LIBRARY -> R.id.tabLibrary
-            LIST -> R.id.tabList
-            SETTINGS -> R.id.tabSettings
-            else -> return
-        }
-        val tab = findViewById<View>(tabId)
-        val pill = findViewById<View>(R.id.navPill)
-        pill.visibility = View.VISIBLE
-        // A view that has never been laid out has no width to measure, and guessing puts the pill
-        // half a pill off-centre for the rest of the session. Waiting one layout costs nothing.
-        if (pill.width == 0) pill.doOnNextLayout { placeNavPill(tab, pill) } else placeNavPill(tab, pill)
-        Motion.pop(findViewById(tabIconOf(which)))
-    }
-
-    private fun placeNavPill(tab: View, pill: View) {
-        if (tab.width == 0) return
-        Motion.slide(pill, tab.left + tab.width / 2f - pill.width / 2f)
-    }
-
-    private fun tabIconOf(which: Int) = when (which) {
-        LIBRARY -> R.id.tabLibraryIcon
-        SETTINGS -> R.id.tabSettingsIcon
-        else -> R.id.tabListIcon
-    }
-
-    /** The tiles that are about to arrive, breathing in their own shape. */
-    private fun showSkeleton(on: Boolean) {
-        val pane = findViewById<View>(R.id.skeleton)
-        if (on) {
-            pane.visibility = View.VISIBLE
-            if (Motion.on(this)) {
-                pane.startAnimation(AnimationUtils.loadAnimation(this, R.anim.grab_shimmer))
+    private fun renderInputPane() {
+        val composeView = findViewById<ComposeView?>(R.id.inputCompose) ?: return
+        val counts = resources.getStringArray(R.array.counts).toList()
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme {
+                com.rejwane.tiktokgrab.ui.InputPane(
+                    input = inputText,
+                    onInputChange = { inputText = it; renderInputPane() },
+                    counts = counts,
+                    countIndex = countIndex,
+                    onCountChange = { countIndex = it; showEstimate(); renderInputPane() },
+                    loadEnabled = loadEnabled,
+                    onLoad = { loadList() },
+                    hint = getString(R.string.profile_hint),
+                    loadLabel = getString(R.string.load)
+                )
             }
-            return
-        }
-        pane.clearAnimation()
-        pane.visibility = View.GONE
-    }
-
-    /** Every number a Settings row shows costs a folder read, so they are taken together off-main. */
-    private data class Counts(val avatars: Int, val comments: Int, val backup: Int,
-                              val frames: Boolean, val crash: String, val instagram: String)
-
-    private fun readCounts() = Counts(
-        Authors.cachedAvatars(applicationContext),
-        Comments.stored(applicationContext),
-        Backup.recordCount(applicationContext),
-        FrameExport.folder(applicationContext).isDirectory,
-        CrashRecorder.text(applicationContext),
-        InstagramApi.state(applicationContext)
-    )
-
-    private fun showSettings() {
-        lifecycleScope.launch {
-            paintSettings(withContext(Dispatchers.IO) { readCounts() })
         }
     }
 
-    /** TikTok-shaped list: grey section captions, then rows with the current value on the right. */
-    private fun paintSettings(read: Counts) {
-        // The folder was already read by the library refresh; scanning again here would be a disk
-        // read on the thread that draws.
-        val saved = libraryCache
-        val size = GridAdapter.mb(saved.sumOf { it.bytes })
-        settingsList.adapter = SettingsAdapter(listOf(
-            SettingsAdapter.Row("Appearance", Theme.label(this), "Appearance") { pickTheme() },
-            SettingsAdapter.Row("Reset For You order", "", "Appearance") {
-                LocalVideos.reshuffle(this)
-                note("For You", "The order is rolled again next time you open the feed.")
-            },
-            SettingsAdapter.Row("Saved videos", "${saved.size}", "Storage & backup") {
-                note("Saved videos", lines("${saved.size} videos · $size", "",
-                    "Download/TikTokGrab/${Vault.LIBRARY} · one folder, only this app plays them",
-                    "They stay there even after this app is uninstalled."))
-            },
-            SettingsAdapter.Row("All files access", if (Vault.granted(this)) "Granted" else "Needed", "Storage & backup") {
-                if (Vault.granted(this)) {
-                    val inLibrary = Vault.list(this)
-                    note("All files access", lines("Granted — videos are saved as plain files in",
-                        "Download/TikTokGrab/${Vault.LIBRARY} as *${Vault.EXT}",
-                        "", "${inLibrary.size} files · ${GridAdapter.mb(inLibrary.sumOf { it.length() })}",
-                        "A gallery will not show them and a reinstall will not take them."))
-                } else {
-                    askForAccess()
-                }
-            },
-            SettingsAdapter.Row("Profile pictures", "${read.avatars} cached", "Storage & backup") {
-                val had = read.avatars
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Profile pictures")
-                    .setMessage(lines("$had pictures are kept in Download/TikTokGrab/Backup/avatars.",
-                        "", "Clear them? They are fetched again when you are online."))
-                    .setNegativeButton("Keep", null)
-                    .setPositiveButton("Clear") { _, _ ->
-                        Authors.clearAvatars(this)
-                        showSettings()
-                        note("Profile pictures", "Cleared.")
-                    }
-                    .show()
-            },
-            SettingsAdapter.Row("Log in to TikTok", Session.label(this), "Account (TikTok / Instagram)") {
-                loginLauncher.launch(Intent(this, LoginActivity::class.java))
-            },
-            SettingsAdapter.Row("Check the session now", Session.why(this), "Account (TikTok / Instagram)") {
-                statusView.text = "Checking the session…"
-                lifecycleScope.launch {
-                    val reason = withContext(Dispatchers.IO) { TikTokApi.probe(this@MainActivity) }
-                    if (reason == null) Session.good(this@MainActivity) else Session.bad(this@MainActivity, reason)
-                    showLoginState()
-                    showSettings()
-                    note("Session", if (reason == null) "TikTok still answers — the session is fine."
-                    else lines("TikTok did not answer.", "", reason, "", "Use Log in to TikTok above."))
-                }
-            },
-            SettingsAdapter.Row("Log out", "", "Account (TikTok / Instagram)") {
-                confirm("Log out", "This clears the TikTok session from this app.") {
-                    Cookies.signOut()
-                    showLoginState()
-                    note("Logged out", "The TikTok session is cleared from this app.")
-                }
-            },
-            // Instagram's login is not what downloads a post — that reader stays anonymous on
-            // purpose. The session is only what lets a profile name more than its last twelve posts.
-            SettingsAdapter.Row("Log in to Instagram", read.instagram, "Account (TikTok / Instagram)") {
-                loginLauncher.launch(Intent(this, LoginActivity::class.java)
-                    .putExtra(LoginActivity.SITE, "instagram"))
-            },
-            SettingsAdapter.Row("Check the Instagram login now", "", "Account (TikTok / Instagram)") {
-                statusView.text = "Reading the Instagram profile the browser way…"
-                // Built on the thread that owns views; the read itself happens off it.
-                val web = igWeb ?: InstagramWeb(this).also { igWeb = it }
-                lifecycleScope.launch {
-                    val check = withContext(Dispatchers.IO) {
-                        val links = runCatching { web.profileCodes("instagram", 40) }
-                            .getOrDefault(emptyList())
-                        // The state line reads prefs and the cookie jar, so it comes from here too.
-                        links to InstagramApi.state(applicationContext)
-                    }
-                    showSettings()
-                    note("Instagram browser read", lines(
-                        if (check.first.isEmpty()) "The browser named no posts — Instagram is showing a " +
-                            "wall, or this device is being asked to verify."
-                        else "${check.first.size} post links read from instagram.com.",
-                        "",
-                        "Twelve or fewer means the login is not reaching the browser; well past twelve " +
-                            "means it is, and a profile can be walked further.",
-                        "",
-                        check.second))
-                }
-            },
-            SettingsAdapter.Row("Log out of Instagram", "", "Account (TikTok / Instagram)") {
-                confirm("Log out of Instagram", lines(
-                    "Only the Instagram session is cleared — TikTok stays signed in.", "",
-                    "Posts and reels still download without any login; this only affects how many " +
-                        "posts a profile will list.")) {
-                    Cookies.signOutInstagram()
-                    showSettings()
-                    note("Logged out", "The Instagram session is cleared from this app.")
-                }
-            },
-            SettingsAdapter.Row("Clear cached profiles", "", "Storage & backup") {
-                TikTokApi.clearCache(this)
-                note("Cached profiles", "Cleared — the next list read refreshes them from TikTok.")
-            },
-            SettingsAdapter.Row("Saved in Downloads", "${read.backup} files", "Storage & backup") {
-                note("Backup folder", lines("Download/TikTokGrab/Backup", "",
-                    "${read.comments} comment files",
-                    "${read.avatars} profile pictures",
-                    "1 records file"))
-            },
-            SettingsAdapter.Row("Fetch comments for saved videos",
-                if (commentTask?.isActive == true) "running $commentDone/$commentTotal — tap to stop"
-                else "${read.comments} of ${saved.size} clips", "Backup") { fetchComments(saved) },
-            SettingsAdapter.Row("Back up now", "", "Storage & backup") {
-                Backup.snapshot(this)
-                note("Backed up", lines("Records written to", "Download/TikTokGrab/Backup/meta"))
-            },
-            SettingsAdapter.Row("Restore from backup", "", "Storage & backup") {
-                confirm("Restore", "This replaces what is on the phone with the file in Download/TikTokGrab/Backup.") {
-                    Backup.restore(this, force = true)
-                    note("Restored", "Reopen a tab to see it.")
-                }
-            },
-            SettingsAdapter.Row("Crash report",
-                if (read.crash.isBlank()) "none" else "recorded", "About") {
-                val log = read.crash
-                if (log.isBlank()) note("Crash report", lines("Nothing has been recorded yet.",
-                    "", "If the app stops again, open this row and read me what it says."))
-                else MaterialAlertDialogBuilder(this)
-                    .setTitle("Last crash")
-                    .setMessage(log.take(4000))
-                    .setNegativeButton("Close", null)
-                    .setNeutralButton("Clear") { _, _ ->
-                        CrashRecorder.forget(this)
-                        showSettings()
-                    }
-                    .show()
-            },
-            SettingsAdapter.Row("Export frames",
-                if (read.frames) "on disk" else "none", "Training") {
-                exportFrames()
-            },
-            SettingsAdapter.Row("Version", packageVersion(), "About") {
-                note("TikTok Grab", lines("Version ${packageVersion()}", "Built for one person's own library."))
-            },
-            SettingsAdapter.Row("Start-up",
-                if (Startup.firstFrameMs > 0) "${Startup.firstFrameMs} ms" else "measuring", "About") {
-                note("Start-up", lines(
-                    "First frame: ${Startup.firstFrameMs} ms after process start",
-                    "Last library scan: ${Startup.scanMs} ms, on a background thread",
-                    "",
-                    "If the first number is large but the scan is small, the cost is before our",
-                    "first screen — the system starting the app, not the folder."
-                ))
+    private fun renderActionPane() {
+        val composeView = findViewById<ComposeView?>(R.id.actionCompose) ?: return
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme {
+                com.rejwane.tiktokgrab.ui.ActionPane(
+                    state = actionState,
+                    onOrder = { pickListOrder() },
+                    onSelectAll = { adapter.tickAll(true); showSelection() },
+                    onOnlyNew = {
+                        val picked = adapter.selectUnsaved()
+                        setStatus(if (picked == 0) "Everything is already downloaded" else "$picked  new selected")
+                        showSelection()
+                    },
+                    onRetry = { startDownloads(Downloads.failedClips) },
+                    onDownload = { if (Downloads.isRunning()) Downloads.stop() else startDownloads(adapter.selectedClips()) },
+                    onExit = { adapter.exitSelect() }
+                )
             }
-        ))
+        }
     }
 
-    private fun lines(vararg parts: String) = parts.joinToString("\n")
+    private fun setStatus(text: String) { actionState = actionState.copy(status = text); renderActionPane() }
 
-    /**
-     * One still frame per clip, into a folder named after its first tag, so the training set is
-     * already labelled by the person who tagged it. Nothing leaves the phone; the folder is under
-     * Downloads and can be copied to a PC with a cable or a zip.
-     */
-    private fun exportFrames() {
-        if (!Vault.granted(this)) {
-            askForAccess()
-            return
+    private fun renderBottomNav() {
+        val composeView = findViewById<ComposeView>(R.id.bottomNavCompose)
+        val selected = when (section) {
+            LIBRARY -> GrabTab.Library
+            LIST -> GrabTab.List
+            SETTINGS -> GrabTab.Settings
+            else -> GrabTab.Library
         }
-        if (libraryCache.isEmpty()) {
-            // Settings can be opened before the first library scan finishes.
-            lifecycleScope.launch {
-                libraryCache = LocalVideos.scanOf(this@MainActivity)
-                if (libraryCache.isEmpty()) {
-                    note("Export frames", lines("The library is empty.", "", "Download something first."))
-                } else {
-                    startExport(libraryCache)
-                }
-            }
-            return
-        }
-        startExport(libraryCache)
-    }
-
-    private fun startExport(videos: List<LocalVideo>) {
-        val progress = TextView(this).apply {
-            setPadding(52, 36, 52, 0)
-            text = "Preparing…"
-        }
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("Export frames")
-            .setView(progress)
-            .setNegativeButton("Stop", null)
-            .create()
-        dialog.setOnDismissListener { exportTask?.cancel() }
-        dialog.show()
-        exportTask = lifecycleScope.launch {
-            val written = try {
-                withContext(Dispatchers.IO) {
-                    FrameExport.export(this@MainActivity, videos) { done, total, tag ->
-                        runOnUiThread { progress.text = "$done / $total · $tag" }
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme {
+                GrabBottomNav(
+                    selected = selected,
+                    onSelect = { tab ->
+                        when (tab) {
+                            GrabTab.Library -> showSection(LIBRARY)
+                            GrabTab.List -> showSection(LIST)
+                            GrabTab.Settings -> showSection(SETTINGS)
+                            GrabTab.Offline -> startActivity(Intent(this, OfflineActivity::class.java))
+                            GrabTab.Link -> fromClipboard()
+                        }
                     }
-                }
-            } catch (e: CancellationException) {
-                -2
+                )
             }
-            exportTask = null
-            dialog.setOnDismissListener(null)
-            dialog.dismiss()
-            note("Frames", when {
-                written < 0 -> lines("Stopped. Whatever was already written stays.",
-                    "", "Download/TikTokGrab/Backup/frames")
-                else -> lines("$written frames written to",
-                    "Download/TikTokGrab/Backup/frames",
-                    "",
-                    "Each folder is a tag. Copy them to the PC to train a model.")
-            })
         }
     }
 
-    /**
-     * The one thing no dialog can do for us: All files access is a switch on a system page. This
-     * explains it in place, opens the page, and keeps a flag so the app asks once and then only
-     * on demand — never as a wall at every launch.
-     */
     private fun askForAccess(onGranted: () -> Unit = {}) {
         if (Vault.granted(this)) {
             onGranted()
@@ -686,7 +402,7 @@ class MainActivity : AppCompatActivity() {
                 } else if (got.comments.isEmpty()) {
                     empty++
                 }
-                statusView.text = "Comments $commentDone/$commentTotal"
+                setStatus("Comments $commentDone/$commentTotal")
             }
             commentTask = null
             Backup.snapshot(this@MainActivity)
@@ -731,31 +447,90 @@ class MainActivity : AppCompatActivity() {
             }
             else -> filtered
         }
-        libraryAdapter.selectMode = collectionMode
-        libraryAdapter.submit(filtered)
-        Motion.replay(libraryList)
-        val orderName = libraryOrders[libraryOrder().coerceIn(0, libraryOrders.size - 1)]
-        findViewById<TextView>(R.id.librarySort).text = "$orderName ?"
-        findViewById<TextView>(R.id.libraryFilter).text = when {
-            libraryFilterName == "All" -> "All"
-            libraryFilterName == "Liked" -> "Liked"
-            libraryFilterName.startsWith("Collection:") -> libraryFilterName.removePrefix("Collection:").trim()
-            libraryFilterName.startsWith("Author:") -> "@" + libraryFilterName.removePrefix("Author:").trim()
-            else -> libraryFilterName
-        }
-        val summary = findViewById<TextView>(R.id.librarySummary)
-        summary.text = getString(R.string.library_summary, libraryCache.size, GridAdapter.mb(libraryCache.sumOf { it.bytes }))
-        val empty = findViewById<View>(R.id.libraryEmpty)
-        val showEmpty = filtered.isEmpty()
-        empty.visibility = if (showEmpty) View.VISIBLE else View.GONE
-        libraryList.visibility = if (showEmpty) View.GONE else View.VISIBLE
+        libraryVisible = filtered
         if (!collectionMode) {
-            statusView.text = when {
+            setStatus(when {
                 libraryCache.isEmpty() -> getString(R.string.library_empty)
                 filtered.isEmpty() -> getString(R.string.nothing_here)
                 else -> getString(R.string.library_summary, filtered.size, GridAdapter.mb(filtered.sumOf { it.bytes }))
+            })
+        }
+        renderLibraryPane()
+    }
+
+    private fun renderListPane() {
+        val composeView = findViewById<ComposeView?>(R.id.listCompose) ?: return
+        val state = com.rejwane.tiktokgrab.ui.ListUiState(
+            items = adapter.itemsSnapshot(),
+            selectedIds = adapter.selectedIdsSnapshot(),
+            selectMode = adapter.selectMode,
+            doneIds = adapter.savedIdsSnapshot()
+        )
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme {
+                com.rejwane.tiktokgrab.ui.ListPane(
+                    state = state,
+                    onOpen = { clip -> openPlayer(adapter.indexOf(clip.id)) },
+                    onToggle = { clip ->
+                        if (!adapter.selectMode) adapter.enterSelect(clip.id) else adapter.toggle(clip.id)
+                    },
+                    onLong = { clip -> adapter.enterSelect(clip.id) }
+                )
             }
         }
+    }
+
+    private fun renderLibraryPane() {
+        val composeView = findViewById<ComposeView?>(R.id.libraryCompose) ?: return
+        val state = com.rejwane.tiktokgrab.ui.LibraryUiState(
+            items = libraryVisible,
+            totalCount = libraryCache.size,
+            totalBytesLabel = GridAdapter.mb(libraryCache.sumOf { it.bytes }),
+            query = libraryQuery,
+            filterLabel = when {
+                libraryFilterName == "All" -> "All"
+                libraryFilterName == "Liked" -> "Liked"
+                libraryFilterName.startsWith("Collection:") -> libraryFilterName.removePrefix("Collection:").trim()
+                libraryFilterName.startsWith("Author:") -> "@" + libraryFilterName.removePrefix("Author:").trim()
+                else -> libraryFilterName
+            },
+            sortLabel = libraryOrders[libraryOrder().coerceIn(0, libraryOrders.size - 1)],
+            selectionMode = collectionMode,
+            selectedKeys = collectionKeys.toSet(),
+            collectionName = collectionName
+        )
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme {
+                com.rejwane.tiktokgrab.ui.LibraryPane(
+                    state = state,
+                    onQueryChange = { q -> libraryQuery = q.trim(); paintLibrary() },
+                    onFilterClick = { pickLibraryFilter() },
+                    onSortClick = { pickLibraryOrder() },
+                    onCollectClick = { newCollection() },
+                    onOpen = { openOffline(it) },
+                    onMenu = { clip ->
+                        val profiles = libraryCache.map { it.author }.distinct()
+                        LocalMenu.show(this, clip, profiles,
+                            onDeleted = { refreshLibrary() }, onMoved = { refreshLibrary() })
+                    },
+                    onToggle = { clip ->
+                        val key = ClipTags.key(clip.clipId, clip.name)
+                        if (!collectionKeys.add(key)) collectionKeys.remove(key)
+                        paintCollectionBar()
+                    },
+                    onAddToCollection = { addToCollection() },
+                    onShare = { shareSelectedLibrary() },
+                    onDelete = { deleteSelectedLibrary() },
+                    onCancelSelection = { stopCollection() }
+                )
+            }
+        }
+    }
+
+    private fun paintCollectionBar() {
+        renderLibraryPane()
     }
 
     private fun pickLibraryFilter() {
@@ -832,23 +607,11 @@ class MainActivity : AppCompatActivity() {
         collectionName = name
         collectionMode = true
         collectionKeys.clear()
-        findViewById<View>(R.id.libraryBar).visibility = View.VISIBLE
         paintCollectionBar()
         showSection(LIBRARY)
         refreshLibrary()
     }
 
-    private fun paintCollectionBar() {
-        findViewById<View>(R.id.libraryBar).visibility = if (collectionMode) View.VISIBLE else View.GONE
-        val label = if (collectionName.isBlank()) "${collectionKeys.size} selected"
-            else "${collectionKeys.size} selected ? $collectionName"
-        findViewById<TextView>(R.id.libraryBarText).text = label
-        val has = collectionKeys.isNotEmpty()
-        findViewById<Button>(R.id.libraryAdd).isEnabled = has && collectionName.isNotBlank()
-        findViewById<Button>(R.id.libraryAdd).visibility = if (collectionName.isBlank()) View.GONE else View.VISIBLE
-        findViewById<Button>(R.id.libraryShareSel).isEnabled = has
-        findViewById<Button>(R.id.libraryDeleteSel).isEnabled = has
-    }
     private fun addToCollection() {
         if (collectionKeys.isEmpty()) return
         val count = collectionKeys.size
@@ -918,14 +681,13 @@ class MainActivity : AppCompatActivity() {
             GridAdapter.Order.POPULAR else GridAdapter.Order.LATEST
 
         private fun paintListOrder() {
-        findViewById<TextView>(R.id.orderChip).text =
-            if (adapter.order == GridAdapter.Order.POPULAR) getString(R.string.sort_popular) + " ?" else getString(R.string.sort_latest) + " ?"
+        actionState = actionState.copy(
+            orderLabel = if (adapter.order == GridAdapter.Order.POPULAR) getString(R.string.sort_popular) + " ?" else getString(R.string.sort_latest) + " ?"
+        )
+        renderActionPane()
     }
 
     private fun pickListOrder() {
-        // A dialog was the fragile part: setMessage and setSingleChoiceItems cannot be used together
-        // (the message replaces the list, which is exactly what happened), so the chip switches on
-        // its own tap and explains itself on a long press. Nothing to go wrong between tap and sort.
         applyListOrder(adapter.order != GridAdapter.Order.POPULAR)
     }
 
@@ -933,13 +695,11 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("ui", MODE_PRIVATE).edit()
             .putString("list_order", if (popular) "popular" else "latest").apply()
         adapter.setOrder(if (popular) GridAdapter.Order.POPULAR else GridAdapter.Order.LATEST)
-        Motion.replay(grid)
+        renderListPane()
         paintListOrder()
-        // Say it out loud, with the number the first cover now holds: a silent re-order looked
-        // exactly like a tap that did nothing.
-        statusView.text = if (popular)
-            "Popular · top ${GridAdapter.short(adapter.topPlays())} plays · ${adapter.count()} videos"
-        else "Latest · newest first · ${adapter.count()} videos"
+        setStatus(if (popular)
+            "Popular ? top ${GridAdapter.short(adapter.topPlays())} plays ? ${adapter.count()} videos"
+        else "Latest ? newest first ? ${adapter.count()} videos")
     }
 
     private fun libraryOrder() = Ui.int(this, "library_order", 0)
@@ -975,18 +735,18 @@ class MainActivity : AppCompatActivity() {
         }.getOrNull() ?: ""
         val link = Regex("https?://\\S+").find(text)?.value ?: ""
         if (link.isBlank()) {
-            statusView.text = getString(R.string.state_no_clipboard_link)
+            setStatus(getString(R.string.state_no_clipboard_link))
             return
         }
         showSection(LIST)
-        input.setText(link)
+        inputText = link; renderInputPane()
         loadList()
     }
 
     private fun loadList() {
-        val query = input.text.toString().trim()
+        val query = inputText.trim()
         if (query.isBlank()) {
-            statusView.text = getString(R.string.state_type_username)
+            setStatus(getString(R.string.state_type_username))
             return
         }
         // One button, one list: an Instagram link is read by the Instagram reader and comes back as
@@ -996,16 +756,16 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (!Cookies.hasLogin()) {
-            statusView.text = getString(R.string.need_login)
+            setStatus(getString(R.string.need_login))
             loginLauncher.launch(Intent(this, LoginActivity::class.java))
             return
         }
         val web = tikWeb ?: TikTokWeb(this).also { tikWeb = it }
 
-        loadBtn.isEnabled = false
+        loadEnabled = false; renderInputPane()
         refresh.isRefreshing = true
         showSection(LIST)
-        statusView.text = getString(R.string.loading)
+        setStatus(getString(R.string.loading))
         showSkeleton(true)
 
         task = lifecycleScope.launch {
@@ -1024,10 +784,10 @@ class MainActivity : AppCompatActivity() {
                             } else {
                                 adapter.append(fresh)
                             }
-                            statusView.text = "${adapter.count()} videos · still loading…"
+                            setStatus("${adapter.count()} videos · still loading…")
                         }
                     }
-                ) { count -> runOnUiThread { statusView.text = "Loading… $count loaded" } }
+                ) { count -> runOnUiThread { setStatus("Loading... $count loaded") } }
                 val user = TikTokApi.username(result.source)
                 val clips = result.clips
                 // A reader-only answer says nothing about the TikTok login, so it must not be filed
@@ -1040,21 +800,21 @@ class MainActivity : AppCompatActivity() {
                 val savedNote = if (already > 0) " · $already already downloaded" else ""
 
                 if (result.match != null) {
-                    input.setText("@$user")
-                    statusView.text = "Found — downloading… @$user"
+                    inputText = "@$user"; renderInputPane()
+                    setStatus("Found — downloading… @$user")
                     result.match?.let { startDownloads(listOf(it)) }
                 } else {
                     val searched = Regex("/(?:video|photo)/(\\d+)").find(result.source) != null
-                    statusView.text = "${clips.size} videos — @$user$savedNote" +
+                    setStatus("${clips.size} videos — @$user$savedNote" +)
                             if (searched) " · video not found in ${result.searchedPages} pages" else ""
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Session.bad(this@MainActivity, e.message ?: "read failed")
-                statusView.text = e.message ?: "Failed"
+                setStatus(e.message ?: "Failed")
             } finally {
-                loadBtn.isEnabled = true
+                loadEnabled = true; renderInputPane()
                 refresh.isRefreshing = false
                 showSkeleton(false)
                 showSelection()
@@ -1075,10 +835,10 @@ class MainActivity : AppCompatActivity() {
         // "everything" on Instagram costs about 0.86 MB of reading per post, so it is held to 120
         // instead of walking a ten-thousand-post account, and the status line says the price first.
         val cap = if (wantedLimit() <= 0) 120 else minOf(wantedLimit(), 120)
-        loadBtn.isEnabled = false
+        loadEnabled = false; renderInputPane()
         refresh.isRefreshing = true
         showSection(LIST)
-        statusView.text = if (single) "Reading the Instagram post…"
+        setStatus(if (single) "Reading the Instagram post…")
         else "Instagram profile — up to $cap posts, ~${cap * 9 / 10} MB of reading before any of it " +
             "is saved"
         showSkeleton(true)
@@ -1088,7 +848,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val clips = withContext(Dispatchers.IO) {
                     val found = InstagramApi.read(web, query, cap) { _, note ->
-                        runOnUiThread { statusView.text = note }
+                        runOnUiThread { setStatus(note) }
                     }
                     // Remembered as the session's proof: a login that named twelve posts is worth
                     // knowing about before a big pull is paid for. The prefs write happens here, off
@@ -1103,15 +863,15 @@ class MainActivity : AppCompatActivity() {
                 val first = clips.firstOrNull()
                 val already = clips.count { it.id in Downloader.doneIds(this@MainActivity) }
                 if (single && first != null) {
-                    statusView.text = "Instagram — " +
+                    setStatus("Instagram — " +)
                         if (first.play.isBlank()) "${first.images.size} picture(s) · downloading…"
                         else "reel · downloading…"
                     startDownloads(listOf(first))
                 } else if (first == null) {
-                    statusView.text = "Instagram showed nothing for that link"
+                    setStatus("Instagram showed nothing for that link")
                 } else {
                     val videos = clips.count { it.play.isNotBlank() }
-                    statusView.text = "${clips.size} Instagram posts · $videos with video" +
+                    setStatus("${clips.size} Instagram posts · $videos with video" +)
                         (if (already > 0) " · $already already downloaded" else "") +
                         " · tick what you want"
                 }
@@ -1120,9 +880,9 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 // Nothing here says the TikTok session broke, because it did not: the two readers are
                 // separate, and blaming the login would be a lie the user acts on.
-                statusView.text = e.message ?: "Instagram read failed"
+                setStatus(e.message ?: "Instagram read failed")
             } finally {
-                loadBtn.isEnabled = true
+                loadEnabled = true; renderInputPane()
                 refresh.isRefreshing = false
                 showSkeleton(false)
                 showSelection()
@@ -1136,7 +896,7 @@ class MainActivity : AppCompatActivity() {
         if (clip.isPhoto) {
             val first = clip.images.firstOrNull().orEmpty()
             if (first.isBlank()) {
-                statusView.text = "This photo post has no picture address"
+                setStatus("This photo post has no picture address")
                 return
             }
             ViewerQueue.urls = clip.images
@@ -1145,7 +905,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (clip.play.isBlank()) {
-            statusView.text = "Not a video (maybe a photo post)"
+            setStatus("Not a video (maybe a photo post)")
             return
         }
         PlayerQueue.clips = adapter.clips()
@@ -1153,11 +913,252 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, PlayerActivity::class.java))
     }
 
+    private data class Counts(val avatars: Int, val comments: Int, val backup: Int,
+                              val frames: Boolean, val crash: String, val instagram: String)
+
+    private fun readCounts() = Counts(
+        Authors.cachedAvatars(applicationContext),
+        Comments.stored(applicationContext),
+        Backup.recordCount(applicationContext),
+        FrameExport.folder(applicationContext).isDirectory,
+        CrashRecorder.text(applicationContext),
+        InstagramApi.state(applicationContext)
+    )
+
+    private fun showSettings() {
+        lifecycleScope.launch {
+            paintSettings(withContext(Dispatchers.IO) { readCounts() })
+        }
+    }
+
+    /** TikTok-shaped list: grey section captions, then rows with the current value on the right. */
+    private fun paintSettings(read: Counts) {
+        val saved = libraryCache
+        val size = GridAdapter.mb(saved.sumOf { it.bytes })
+        val rows = listOf(
+            com.rejwane.tiktokgrab.ui.SettingsRow("Appearance", Theme.label(this), "Appearance") { pickTheme() },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Reset For You order", "", "Appearance") {
+                LocalVideos.reshuffle(this)
+                note("For You", "The order is rolled again next time you open the feed.")
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Saved videos", "${saved.size}", "Storage & backup") {
+                note("Saved videos", lines("${saved.size} videos ? $size", "",
+                    "Download/TikTokGrab/${Vault.LIBRARY} ? one folder, only this app plays them",
+                    "They stay there even after this app is uninstalled."))
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("All files access", if (Vault.granted(this)) "Granted" else "Needed", "Storage & backup") {
+                if (Vault.granted(this)) {
+                    val inLibrary = Vault.list(this)
+                    note("All files access", lines("Granted ? videos are saved as plain files in",
+                        "Download/TikTokGrab/${Vault.LIBRARY} as *${Vault.EXT}",
+                        "", "${inLibrary.size} files ? ${GridAdapter.mb(inLibrary.sumOf { it.length() })}",
+                        "A gallery will not show them and a reinstall will not take them."))
+                } else {
+                    askForAccess()
+                }
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Profile pictures", "${read.avatars} cached", "Storage & backup") {
+                val had = read.avatars
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Profile pictures")
+                    .setMessage(lines("$had pictures are kept in Download/TikTokGrab/Backup/avatars.",
+                        "", "Clear them? They are fetched again when you are online."))
+                    .setNegativeButton("Keep", null)
+                    .setPositiveButton("Clear") { _, _ ->
+                        Authors.clearAvatars(this)
+                        showSettings()
+                        note("Profile pictures", "Cleared.")
+                    }
+                    .show()
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Log in to TikTok", Session.label(this), "Account (TikTok / Instagram)") {
+                loginLauncher.launch(Intent(this, LoginActivity::class.java))
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Check the session now", Session.why(this), "Account (TikTok / Instagram)") {
+                setStatus("Checking the session...")
+                lifecycleScope.launch {
+                    val reason = withContext(Dispatchers.IO) { TikTokApi.probe(this@MainActivity) }
+                    if (reason == null) Session.good(this@MainActivity) else Session.bad(this@MainActivity, reason)
+                    showLoginState()
+                    showSettings()
+                    note("Session", if (reason == null) "TikTok still answers - the session is fine."
+                    else lines("TikTok did not answer.", "", reason, "", "Use Log in to TikTok above."))
+                }
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Log out", "", "Account (TikTok / Instagram)") {
+                confirm("Log out", "This clears the TikTok session from this app.") {
+                    Cookies.signOut()
+                    showLoginState()
+                    note("Logged out", "The TikTok session is cleared from this app.")
+                }
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Log in to Instagram", read.instagram, "Account (TikTok / Instagram)") {
+                loginLauncher.launch(Intent(this, LoginActivity::class.java)
+                    .putExtra(LoginActivity.SITE, "instagram"))
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Check the Instagram login now", "", "Account (TikTok / Instagram)") {
+                setStatus("Reading the Instagram profile the browser way...")
+                val web = igWeb ?: InstagramWeb(this).also { igWeb = it }
+                lifecycleScope.launch {
+                    val check = withContext(Dispatchers.IO) {
+                        val links = runCatching { web.profileCodes("instagram", 40) }
+                            .getOrDefault(emptyList())
+                        links to InstagramApi.state(applicationContext)
+                    }
+                    showSettings()
+                    note("Instagram browser read", lines(
+                        if (check.first.isEmpty()) "The browser named no posts - Instagram is showing a wall, or this device is being asked to verify."
+                        else "${check.first.size} post links read from instagram.com.",
+                        "",
+                        "Twelve or fewer means the login is not reaching the browser; well past twelve means it is, and a profile can be walked further.",
+                        "",
+                        check.second))
+                }
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Log out of Instagram", "", "Account (TikTok / Instagram)") {
+                confirm("Log out of Instagram", lines(
+                    "Only the Instagram session is cleared - TikTok stays signed in.", "",
+                    "Posts and reels still download without any login; this only affects how many posts a profile will list.")) {
+                    Cookies.signOutInstagram()
+                    showSettings()
+                    note("Logged out", "The Instagram session is cleared from this app.")
+                }
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Clear cached profiles", "", "Storage & backup") {
+                TikTokApi.clearCache(this)
+                note("Cached profiles", "Cleared - the next list read refreshes them from TikTok.")
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Saved in Downloads", "${read.backup} files", "Storage & backup") {
+                note("Backup folder", lines("Download/TikTokGrab/Backup", "",
+                    "${read.comments} comment files",
+                    "${read.avatars} profile pictures",
+                    "1 records file"))
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Fetch comments for saved videos",
+                if (commentTask?.isActive == true) "running $commentDone/$commentTotal - tap to stop"
+                else "${read.comments} of ${saved.size} clips", "Backup") { fetchComments(saved) },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Back up now", "", "Storage & backup") {
+                Backup.snapshot(this)
+                note("Backed up", lines("Records written to", "Download/TikTokGrab/Backup/meta"))
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Restore from backup", "", "Storage & backup") {
+                confirm("Restore", "This replaces what is on the phone with the file in Download/TikTokGrab/Backup.") {
+                    Backup.restore(this, force = true)
+                    note("Restored", "Reopen a tab to see it.")
+                }
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Crash report",
+                if (read.crash.isBlank()) "none" else "recorded", "About") {
+                val log = read.crash
+                if (log.isBlank()) note("Crash report", lines("Nothing has been recorded yet.",
+                    "", "If the app stops again, open this row and read me what it says."))
+                else MaterialAlertDialogBuilder(this)
+                    .setTitle("Last crash")
+                    .setMessage(log.take(4000))
+                    .setNegativeButton("Close", null)
+                    .setNeutralButton("Clear") { _, _ ->
+                        CrashRecorder.forget(this)
+                        showSettings()
+                    }
+                    .show()
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Export frames",
+                if (read.frames) "on disk" else "none", "Training") {
+                exportFrames()
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Version", packageVersion(), "About") {
+                note("TikTok Grab", lines("Version ${packageVersion()}", "Built for one person's own library."))
+            },
+            com.rejwane.tiktokgrab.ui.SettingsRow("Start-up",
+                if (Startup.firstFrameMs > 0) "${Startup.firstFrameMs} ms" else "measuring", "About") {
+                note("Start-up", lines(
+                    "First frame: ${Startup.firstFrameMs} ms after process start",
+                    "Last library scan: ${Startup.scanMs} ms, on a background thread",
+                    "",
+                    "If the first number is large but the scan is small, the cost is before our",
+                    "first screen - the system starting the app, not the folder."
+                ))
+            }
+        )
+        renderSettingsPane(rows)
+    }
+
+    private fun renderSettingsPane(rows: List<com.rejwane.tiktokgrab.ui.SettingsRow>) {
+        val composeView = findViewById<ComposeView?>(R.id.settingsCompose) ?: return
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme {
+                com.rejwane.tiktokgrab.ui.SettingsPane(rows = rows)
+            }
+        }
+    }
+
+    private fun lines(vararg parts: String) = parts.joinToString("\n")
+
+    /**
+     * One still frame per clip, into a folder named after its first tag, so the training set is
+     * already labelled by the person who tagged it.
+     */
+    private fun exportFrames() {
+        if (!Vault.granted(this)) {
+            askForAccess()
+            return
+        }
+        if (libraryCache.isEmpty()) {
+            lifecycleScope.launch {
+                libraryCache = LocalVideos.scanOf(this@MainActivity)
+                if (libraryCache.isEmpty()) {
+                    note("Export frames", lines("The library is empty.", "", "Download something first."))
+                } else {
+                    startExport(libraryCache)
+                }
+            }
+            return
+        }
+        startExport(libraryCache)
+    }
+
+    private fun startExport(videos: List<LocalVideo>) {
+        val progressView = TextView(this).apply {
+            setPadding(52, 36, 52, 0)
+            text = "Preparing..."
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Export frames")
+            .setView(progressView)
+            .setNegativeButton("Stop", null)
+            .create()
+        dialog.setOnDismissListener { exportTask?.cancel() }
+        dialog.show()
+        exportTask = lifecycleScope.launch {
+            val written = try {
+                withContext(Dispatchers.IO) {
+                    FrameExport.export(this@MainActivity, videos) { done, total, tag ->
+                        runOnUiThread { progressView.text = "$done / $total - $tag" }
+                    }
+                }
+            } catch (e: CancellationException) {
+                -2
+            }
+            exportTask = null
+            dialog.setOnDismissListener(null)
+            dialog.dismiss()
+            note("Frames", when {
+                written < 0 -> lines("Stopped. Whatever was already written stays.",
+                    "", "Download/TikTokGrab/Backup/frames")
+                else -> lines("$written frames written to",
+                    "Download/TikTokGrab/Backup/frames",
+                    "",
+                    "Each folder is a tag. Copy them to the PC to train a model.")
+            })
+        }
+    }
+
     private fun startDownloads(clips: List<Clip>) {
         if (clips.isEmpty()) return
         if (!Vault.granted(this)) {
             // Refuse out loud instead of letting the system keep a copy it will delete with the app.
-            statusView.text = "All files access is needed before a download"
+            setStatus("All files access is needed before a download")
             askForAccess()
             return
         }
@@ -1171,30 +1172,33 @@ class MainActivity : AppCompatActivity() {
      * all — none of that stops the download, it only decides what is painted.
      */
     private fun paintDownloads(state: Downloads.State) {
-        progress.progress = when {
-            state.running -> state.percent
-            state.total > 0 -> 100
-            else -> 0
-        }
-        downloadBtn.text = if (state.running) getString(R.string.cancel) else getString(R.string.download)
-        downloadBtn.isEnabled = state.running || adapter.selectedCount() > 0
-        loadBtn.isEnabled = !state.running
-        retryBtn.visibility =
-            if (!state.running && Downloads.failedClips.isNotEmpty()) View.VISIBLE else View.GONE
-        retryBtn.text = getString(R.string.retry_count, Downloads.failedClips.size)
+        val running = state.running
+        val failed = Downloads.failedClips
+        actionState = actionState.copy(
+            progress = when {
+                running -> state.percent
+                state.total > 0 -> 100
+                else -> 0
+            },
+            downloadLabel = if (running) getString(R.string.cancel) else getString(R.string.download),
+            downloadEnabled = running || adapter.selectedCount() > 0,
+            retryVisible = !running && failed.isNotEmpty(),
+            retryLabel = getString(R.string.retry_count, failed.size),
+            status = when {
+                running -> "${state.done + 1}/${state.total} ? ${state.current} ? ${state.percent}%"
+                state.total > 0 -> {
+                    val trouble = if (state.failed == 0) ""
+                    else " ? ${state.failed} failed" + if (state.lastError.isBlank()) "" else " ? ${state.lastError}"
+                    getString(R.string.done, state.done - state.failed, state.total) + trouble
+                }
+                else -> actionState.status
+            }
+        )
+        loadEnabled = !running; renderInputPane()
         if (state.savedId.isNotBlank()) adapter.markSaved(state.savedId)
-        if (state.running) {
-            statusView.text = "${state.done + 1}/${state.total} · ${state.current} · ${state.percent}%"
-        } else if (state.total > 0) {
-            val trouble = if (state.failed == 0) ""
-            // The reason, not just the count: on the phone there is no logcat to ask, and a silent
-            // "1 failed" cannot be told apart from a batch that was only cancelled.
-            else " · ${state.failed} failed" +
-                if (state.lastError.isBlank()) "" else " · ${state.lastError}"
-            statusView.text = getString(R.string.done, state.done - state.failed, state.total) + trouble
-            if (downloadsWereRunning && section == LIBRARY) refreshLibrary()
-        }
-        downloadsWereRunning = state.running
+        if (!running && state.total > 0 && downloadsWereRunning && section == LIBRARY) refreshLibrary()
+        downloadsWereRunning = running
+        renderActionPane()
     }
 
     override fun onResume() {
@@ -1206,7 +1210,7 @@ class MainActivity : AppCompatActivity() {
         if (section == SETTINGS) showSettings()
         moveOldVideos()
         if (!Vault.granted(this)) {
-            statusView.text = "All files access is still off — tap All files access in Settings"
+            setStatus("All files access is still off — tap All files access in Settings")
         }
         // The queue may have kept working while this screen was away.
         Downloads.watch { paintDownloads(it) }

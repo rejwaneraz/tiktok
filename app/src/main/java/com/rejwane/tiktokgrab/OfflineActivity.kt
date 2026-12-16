@@ -20,6 +20,11 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.rejwane.tiktokgrab.ui.OfflineBottomNav
+import com.rejwane.tiktokgrab.ui.OfflineTab
+import com.rejwane.tiktokgrab.ui.TikTokGrabTheme
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -136,14 +141,9 @@ class OfflineActivity : AppCompatActivity(), OfflineAdapter.Listener {
         pager.orientation = ViewPager2.ORIENTATION_VERTICAL
         pager.registerOnPageChangeCallback(callback)
 
-        findViewById<View>(R.id.navHome).setOnClickListener { showFeed() }
-        findViewById<View>(R.id.navExplore).setOnClickListener { showExplore() }
-        findViewById<View>(R.id.navAdd).setOnClickListener { grabLink() }
-        findViewById<View>(R.id.navMe).setOnClickListener { showAuthors() }
+        renderOfflineBottomNav(com.rejwane.tiktokgrab.ui.OfflineTab.Home)
 
-        findViewById<View>(R.id.tabForYou).setOnClickListener { switchTab(FOR_YOU) }
-        findViewById<View>(R.id.tabFollowing).setOnClickListener { switchTab(FOLLOWING) }
-        findViewById<View>(R.id.tabSearch).setOnClickListener { showExplore() }
+        renderFeedTopBar()
 
         findViewById<View>(R.id.profileAvatar).setOnClickListener { openPicture() }
         findViewById<TextView>(R.id.profileFollow).setOnClickListener {
@@ -151,10 +151,7 @@ class OfflineActivity : AppCompatActivity(), OfflineAdapter.Listener {
         }
         findViewById<TextView>(R.id.profileHi).setOnClickListener { openUrl(tiktokProfile()) }
         findViewById<TextView>(R.id.profileMore).setOnClickListener { overflow() }
-        findViewById<View>(R.id.tabVideos).setOnClickListener { pickTab(VIDEOS) }
-        findViewById<View>(R.id.tabShuffle).setOnClickListener { pickTab(SHUFFLE) }
-        findViewById<View>(R.id.tabLiked).setOnClickListener { pickTab(LIKED) }
-        findViewById<TextView>(R.id.tabSortCaret).setOnClickListener { pickOrder() }
+        renderProfileTabs()
 
         exploreQuery.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
@@ -183,7 +180,25 @@ class OfflineActivity : AppCompatActivity(), OfflineAdapter.Listener {
     private fun feedSource() =
         if (feedTab == FOLLOWING) videos.filter { Follows.isFollowing(this, it.author) } else videos
 
+
+    private fun renderOfflineBottomNav(selected: OfflineTab) {
+        val composeView = findViewById<ComposeView?>(R.id.offlineBottomNavCompose) ?: return
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme {
+                OfflineBottomNav(selected = selected, onSelect = { tab ->
+                    when (tab) {
+                        OfflineTab.Home -> showFeed()
+                        OfflineTab.Explore -> showExplore()
+                        OfflineTab.Add -> grabLink()
+                        OfflineTab.Me -> showAuthors()
+                    }
+                })
+            }
+        }
+    }
     private fun showFeed() {
+        renderOfflineBottomNav(OfflineTab.Home)
         if (section == FEED) return
         val next = pinned(LocalVideos.forYou(this, feedSource()))
         backToFeed(next.first, next.second)
@@ -416,15 +431,21 @@ class OfflineActivity : AppCompatActivity(), OfflineAdapter.Listener {
         swapTo(list, at)
     }
 
-    private fun paintFeedTabs() {
-        styleTab(R.id.tabForYou, feedTab == FOR_YOU)
-        styleTab(R.id.tabFollowing, feedTab == FOLLOWING)
-    }
+    private fun paintFeedTabs() { renderFeedTopBar() }
 
-    private fun styleTab(id: Int, on: Boolean) {
-        val view = findViewById<TextView>(id)
-        view.setTypeface(view.typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
-        view.setTextColor(getColor(if (on) R.color.on_video else R.color.on_video_muted))
+    private fun renderFeedTopBar() {
+        val composeView = findViewById<ComposeView?>(R.id.feedTopCompose) ?: return
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme(darkTheme = true) {
+                com.rejwane.tiktokgrab.ui.FeedTopBar(
+                    forYouSelected = feedTab == FOR_YOU,
+                    onFollowing = { switchTab(FOLLOWING) },
+                    onForYou = { switchTab(FOR_YOU) },
+                    onSearch = { showExplore() }
+                )
+            }
+        }
     }
 
     /** The swipe feed over one list; a negative start just means the top. */
@@ -499,6 +520,7 @@ class OfflineActivity : AppCompatActivity(), OfflineAdapter.Listener {
     // region explore
 
     private fun showExplore() {
+        renderOfflineBottomNav(OfflineTab.Explore)
         section = EXPLORE
         draw()
         fillExplore()
@@ -600,6 +622,7 @@ class OfflineActivity : AppCompatActivity(), OfflineAdapter.Listener {
     // region profiles
 
     private fun showAuthors() {
+        renderOfflineBottomNav(OfflineTab.Me)
         section = AUTHORS
         authorList.adapter = AuthorAdapter(rows()) { showProfile(it) }
         draw()
@@ -697,14 +720,31 @@ class OfflineActivity : AppCompatActivity(), OfflineAdapter.Listener {
         fillGrid()
     }
 
-    private fun paintTabs() {
-        underline(R.id.tabVideosLine, tab == VIDEOS)
-        underline(R.id.tabShuffleLine, tab == SHUFFLE)
-        underline(R.id.tabLikedLine, tab == LIKED)
-    }
+    private fun paintTabs() { renderProfileTabs() }
 
-    private fun underline(id: Int, on: Boolean) {
-        findViewById<View>(id).visibility = if (on) View.VISIBLE else View.INVISIBLE
+    private fun renderProfileTabs() {
+        val composeView = findViewById<ComposeView?>(R.id.profileTabsCompose) ?: return
+        val selected = when (tab) {
+            SHUFFLE -> com.rejwane.tiktokgrab.ui.ProfileTab.Shuffle
+            LIKED -> com.rejwane.tiktokgrab.ui.ProfileTab.Liked
+            else -> com.rejwane.tiktokgrab.ui.ProfileTab.Videos
+        }
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            TikTokGrabTheme {
+                com.rejwane.tiktokgrab.ui.ProfileTabsBar(
+                    selected = selected,
+                    onSelect = { t ->
+                        when (t) {
+                            com.rejwane.tiktokgrab.ui.ProfileTab.Videos -> pickTab(VIDEOS)
+                            com.rejwane.tiktokgrab.ui.ProfileTab.Shuffle -> pickTab(SHUFFLE)
+                            com.rejwane.tiktokgrab.ui.ProfileTab.Liked -> pickTab(LIKED)
+                        }
+                    },
+                    onSort = { pickOrder() }
+                )
+            }
+        }
     }
 
     private fun pickOrder() {
@@ -757,15 +797,9 @@ class OfflineActivity : AppCompatActivity(), OfflineAdapter.Listener {
         exploreRoot.visibility = if (section == EXPLORE) View.VISIBLE else View.GONE
         authorList.visibility = if (section == AUTHORS) View.VISIBLE else View.GONE
         profileRoot.visibility = if (section == PROFILE) View.VISIBLE else View.GONE
-        navLabel(R.id.navHomeLabel, section == FEED)
-        navLabel(R.id.navExploreLabel, section == EXPLORE)
-        navLabel(R.id.navMeLabel, section == AUTHORS || section == PROFILE)
         if (section != FEED) adapter?.pauseAll()
     }
 
-    private fun navLabel(id: Int, on: Boolean) {
-        findViewById<TextView>(id).setTextColor(getColor(if (on) R.color.text else R.color.muted))
-    }
 
     private fun ask(clip: LocalVideo) {
         LocalMenu.show(this, clip, videos.map { it.author }.distinct(),
