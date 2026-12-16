@@ -100,14 +100,14 @@
     <string name="state_type_username">Type a username or link</string>
     <string name="state_found_downloading">Found - downloading. @%1$s</string>
     <string name="state_videos_found">%1$d videos - @%2$s%3$s</string>
-    <string name="state_video_not_found_pages"> ? video not found in %1$d pages</string>
-    <string name="state_still_loading">%1$d videos ? still loading more?</string>
+    <string name="state_video_not_found_pages"> - video not found in %1$d pages</string>
+    <string name="state_still_loading">%1$d videos - still loading more...</string>
     <string name="state_instagram_nothing">Instagram showed nothing for that link</string>
-    <string name="state_instagram_summary">%1$d Instagram posts ? %2$d with video ? %3$d pictures only</string>
+    <string name="state_instagram_summary">%1$d Instagram posts - %2$d with video - %3$d pictures only</string>
     <string name="state_photo_no_address">This photo post has no picture address</string>
     <string name="state_not_video">Not a video (maybe a photo post)</string>
     <string name="state_need_all_files">All files access is needed before a download</string>
-    <string name="state_all_files_still_off">All files access is still off - tap "All files access" and allow it, then try again</string>
+    <string name="state_all_files_still_off">All files access is still off - tap All files access and allow it, then try again</string>
     <string name="state_already_downloaded">Already downloaded</string>
     <string name="state_download_failed">Failed: %1$s</string>
     <string name="state_cannot_play">Cannot play this file</string>
@@ -116,7 +116,7 @@
     <string name="state_comments_progress">Comments %1$d/%2$d</string>
     <string name="state_moved_videos">Moved %1$d videos into Download/TikTokGrab/%2$s</string>
     <string name="retry_count">Retry (%1$d)</string>
-    <string name="library_summary">%1$d clips ? %2$s</string>
+    <string name="library_summary">%1$d clips - %2$s</string>
     <string name="library_search_hint">Search saved clips</string>
     <string name="library_empty_action">Paste a link in the Link tab to download videos.</string>
     <string name="list_empty_action">Paste a TikTok/Instagram username or link, then tap Show list.</string>
