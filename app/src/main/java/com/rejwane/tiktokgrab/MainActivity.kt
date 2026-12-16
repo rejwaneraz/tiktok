@@ -804,7 +804,6 @@ class MainActivity : AppCompatActivity() {
                     setStatus("${clips.size} videos - @$user$savedNote" +
                         if (searched) " - video not found in ${result.searchedPages} pages" else "")
                 }
-                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1233,4 +1232,5 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+}
 private fun Double.format1(): String = "%.1f".format(this)
